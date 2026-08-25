@@ -215,8 +215,16 @@ function isSocketOpen() {
 }
 
 function createSocketUrl(roomId) {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}/api/rooms/${encodeURIComponent(roomId)}/ws`;
+  const configuredBackendUrl =
+    new URLSearchParams(window.location.search).get("api") ||
+    window.WATCH_TOGETHER_API_BASE_URL ||
+    window.localStorage.getItem("watchTogether.backendBaseUrl") ||
+    window.location.origin;
+  const backendUrl = new URL(configuredBackendUrl, window.location.href);
+  backendUrl.protocol = backendUrl.protocol === "https:" ? "wss:" : "ws:";
+  backendUrl.pathname = `/api/rooms/${encodeURIComponent(roomId)}/ws`;
+  backendUrl.search = "";
+  return backendUrl.toString();
 }
 
 function closeConnection() {

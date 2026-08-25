@@ -20,7 +20,7 @@ const STORAGE_KEYS = {
 const GUEST_NICKNAME_KEY = "watchTogether.guestNickname";
 const ROOM_UI_STORAGE_PREFIX = "watchTogether.roomUi.";
 
-const DEFAULT_BACKEND_BASE_URL = window.location.origin;
+const DEFAULT_BACKEND_BASE_URL = window.WATCH_TOGETHER_API_BASE_URL || window.location.origin;
 
 const requestedRole = new URLSearchParams(window.location.search).get("role");
 const queryRoom = normalizeRoomCode(new URLSearchParams(window.location.search).get("room"));

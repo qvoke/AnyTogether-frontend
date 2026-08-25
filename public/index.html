@@ -4368,6 +4368,11 @@
     });
   }
 </script>
+<script>
+  const isLocalFrontend = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  window.WATCH_TOGETHER_API_BASE_URL = window.WATCH_TOGETHER_API_BASE_URL ||
+    (isLocalFrontend ? "http://127.0.0.1:8787" : window.location.origin);
+</script>
 <script type="module" src="/player-ui.js"></script>
 <script type="module" src="/client/app.js"></script>
 <script type="module" src="/app.js"></script>
