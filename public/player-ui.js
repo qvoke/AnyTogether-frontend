@@ -12,7 +12,6 @@ const UI = {
   progressBar: null,
   progressFill: null,
   progressHandle: null,
-  bufferFill: null,
   currentTime: null,
   duration: null,
   volumeBtn: null,
@@ -33,6 +32,7 @@ const UI = {
 let _isDragging = false;
 let _isVolumeDragging = false;
 let _menuOpen = false;
+let _pendingSeekPosition = null;
 
 // Transient play and pause indicators
 let _actionIconTimer = null;
@@ -96,7 +96,6 @@ function createControls() {
   UI.progressBar = div.querySelector('.progress-bar');
   UI.progressFill = div.querySelector('.progress-fill');
   UI.progressHandle = div.querySelector('.progress-handle');
-  UI.bufferFill = div.querySelector('.buffer-fill');
   UI.currentTime = div.querySelector('.current-time');
   UI.duration = div.querySelector('.duration');
   UI.volumeBtn = div.querySelector('.volume-btn');
@@ -107,10 +106,9 @@ function createControls() {
   UI.settingsBtn = div.querySelector('.settings-btn');
   UI.fullscreenBtn = div.querySelector('.fullscreen-btn');
 
-  // The spinner remains independent from browser-native controls.
   const spinner = document.createElement('div');
   spinner.className = 'player-center-spinner';
-  spinner.innerHTML = `<svg viewBox="0 0 50 50" width="40" height="40"><circle cx="25" cy="25" r="20" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="4" stroke-dasharray="100" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 25 25" to="360 25 25" dur="1s" repeatCount="indefinite"/></circle></svg>`;
+  spinner.innerHTML = `<svg viewBox="0 0 50 50" width="40" height="40"><circle cx="25" cy="25" r="20" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="4" stroke-dasharray="72 54" stroke-linecap="round"/></svg>`;
   shell.appendChild(spinner);
   UI.centerSpinner = spinner;
 
@@ -124,55 +122,44 @@ function createControls() {
   bindEvents();
 }
 
-// Control events
 function bindEvents() {
   if (!video) return;
 
-  // Play/Pause
   UI.playBtn.addEventListener('click', () => {
-    if (video.paused) {
-      window.anyTogetherSyncBridge?.play();
-      showCenterIcon('play');
-    } else {
-      window.anyTogetherSyncBridge?.pause();
-      showCenterIcon('pause');
-    }
+    window.anyTogetherSyncBridge?.toggle();
+    showCenterIcon(video.paused ? 'play' : 'pause');
   });
 
   // Clicking the video follows the same authoritative command path as the button.
   video.addEventListener('click', () => {
-    if (video.paused) {
-      window.anyTogetherSyncBridge?.play();
-      showCenterIcon('play');
-    } else {
-      window.anyTogetherSyncBridge?.pause();
-      showCenterIcon('pause');
-    }
+    window.anyTogetherSyncBridge?.toggle();
+    showCenterIcon(video.paused ? 'play' : 'pause');
   });
 
-  // Progress bar drag
   UI.progressBar.addEventListener('mousedown', (e) => {
     _isDragging = true;
-    seekFromMouse(e);
+    previewSeekFromMouse(e);
     document.addEventListener('mousemove', onDrag);
     document.addEventListener('mouseup', onEnd);
   });
-  function onDrag(e) { if (_isDragging) { seekFromMouse(e); UI.progressBar.classList.add('seeking'); } }
+  function onDrag(e) { if (_isDragging) { previewSeekFromMouse(e); UI.progressBar.classList.add('seeking'); } }
   function onEnd() {
     _isDragging = false;
     UI.progressBar.classList.remove('seeking');
     document.removeEventListener('mousemove', onDrag);
     document.removeEventListener('mouseup', onEnd);
+    const position = _pendingSeekPosition;
+    _pendingSeekPosition = null;
+    if (Number.isFinite(position)) window.anyTogetherSyncBridge?.seek(position);
   }
-  function seekFromMouse(e) {
+  function previewSeekFromMouse(e) {
     const rect = UI.progressBar.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     // Immediate visual feedback prevents a delayed media event from making the control feel stuck.
     setProgressVisual(pct);
-    if (video.duration) window.anyTogetherSyncBridge?.seek(pct * video.duration);
+    _pendingSeekPosition = video.duration ? pct * video.duration : null;
   }
 
-  // Volume
   UI.volumeBar.addEventListener('mousedown', (e) => {
     _isVolumeDragging = true;
     volFromMouse(e);
@@ -193,11 +180,10 @@ function bindEvents() {
   });
 
   UI.skipBackBtn.addEventListener('click', () => {
-    window.anyTogetherSyncBridge?.seek(Math.max(0, (video.currentTime || 0) - 5));
+    window.anyTogetherSyncBridge?.seekBy(-5);
   });
   UI.skipForwardBtn.addEventListener('click', () => {
-    const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
-    window.anyTogetherSyncBridge?.seek(Math.min(duration, (video.currentTime || 0) + 5));
+    window.anyTogetherSyncBridge?.seekBy(5);
   });
 
   document.addEventListener('keydown', (event) => {
@@ -206,22 +192,23 @@ function bindEvents() {
     }
     if (event.code === 'Space') {
       event.preventDefault();
-      if (video.paused) {
-        window.anyTogetherSyncBridge?.play();
-      } else {
-        window.anyTogetherSyncBridge?.pause();
-      }
+      window.anyTogetherSyncBridge?.toggle();
     } else if (event.code === 'ArrowLeft') {
       event.preventDefault();
-      window.anyTogetherSyncBridge?.seek(Math.max(0, (video.currentTime || 0) - 5));
+      window.anyTogetherSyncBridge?.seekBy(-5);
     } else if (event.code === 'ArrowRight') {
       event.preventDefault();
-      const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
-      window.anyTogetherSyncBridge?.seek(Math.min(duration, (video.currentTime || 0) + 5));
+      window.anyTogetherSyncBridge?.seekBy(5);
     }
   });
 
-  // Settings
+  window.addEventListener('anytogether:playback-activation', (event) => {
+    const activationNeeded = event.detail?.needed === true;
+    UI.playBtn.classList.toggle('activation-needed', activationNeeded);
+    UI.playBtn.title = activationNeeded ? 'Enable playback with sound' : 'Play/Pause';
+    UI.playBtn.setAttribute('aria-label', UI.playBtn.title);
+    updatePlayBtn();
+  });
   UI.settingsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     if (window.toggleSettingsPanel) {
@@ -229,7 +216,6 @@ function bindEvents() {
     }
   });
 
-  // Fullscreen
   UI.fullscreenBtn.addEventListener('click', () => {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
@@ -254,7 +240,6 @@ function bindEvents() {
     setProgressVisual(0);
   });
   video.addEventListener('timeupdate', updateProgress);
-  video.addEventListener('progress', updateBuffer);
   video.addEventListener('volumechange', () => { updateVolume(); updateVolumeIcon(); });
   video.addEventListener('play', updatePlayBtn);
   video.addEventListener('pause', updatePlayBtn);
@@ -264,7 +249,8 @@ function bindEvents() {
     if (UI.centerSpinner) UI.centerSpinner.classList.add('visible');
   });
   video.addEventListener('canplay', () => {
-    if (UI.centerSpinner) UI.centerSpinner.classList.remove('visible');
+    const syncInfo = window.__getPlaybackSyncInfo?.();
+    if (UI.centerSpinner && syncInfo?.buffering !== true) UI.centerSpinner.classList.remove('visible');
   });
   video.addEventListener('playing', () => {
     if (UI.centerSpinner) UI.centerSpinner.classList.remove('visible');
@@ -334,25 +320,12 @@ function updateTime() {
 }
 
 function updateProgress() {
-  if (!video || !video.duration || !UI.progressFill || !UI.progressHandle) return;
+  if (_isDragging || !video || !video.duration || !UI.progressFill || !UI.progressHandle) return;
   const pct = Math.min(100, (video.currentTime / video.duration) * 100);
   UI.progressFill.style.width = `${pct}%`;
   UI.progressHandle.style.left = `${pct}%`;
 
   // Preserve the requested handle position while the media pipeline resolves a seek.
-}
-
-function updateBuffer() {
-  if (!video || !video.duration || !UI.bufferFill) return;
-  // Only the contiguous buffered range is useful for the compact progress display.
-  try {
-    const b = video.buffered;
-    if (b.length > 0) {
-      const end = b.end(b.length - 1);
-      const pct = Math.min(100, (end / video.duration) * 100);
-      UI.bufferFill.style.width = `${pct}%`;
-    }
-  } catch(e) {}
 }
 
 function updateVolume() {
@@ -370,7 +343,9 @@ function updateVolumeIcon() {
 
 function updatePlayBtn() {
   if (!UI.playBtn) return;
-  UI.playBtn.innerHTML = video.paused
+  const syncInfo = window.__getPlaybackSyncInfo?.();
+  const paused = syncInfo?.active ? syncInfo.authoritativePaused : video.paused;
+  UI.playBtn.innerHTML = paused
     ? '<svg viewBox="0 0 24 24" width="20" height="20"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>'
     : '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="6" y="4" width="4" height="16" fill="currentColor"/><rect x="14" y="4" width="4" height="16" fill="currentColor"/></svg>';
 }

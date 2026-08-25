@@ -47,18 +47,29 @@ function getTabClientId() {
   if (typeof window.__anyTogetherClientId === "string" && window.__anyTogetherClientId) {
     return window.__anyTogetherClientId;
   }
+  try {
+    const syncClientId = sessionStorage.getItem("anytogether:sync-client-id");
+    if (syncClientId) {
+      window.__anyTogetherClientId = syncClientId;
+      return syncClientId;
+    }
+  } catch {}
   window.__anyTogetherClientId = crypto.randomUUID();
   return window.__anyTogetherClientId;
 }
 
-function isLocalUiUrl(value) {
-  return String(value || "").includes("localhost:3000");
+function isCurrentUiUrl(value) {
+  try {
+    return new URL(String(value || ""), window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
 }
 
 function pickResolverPageUrl(...candidates) {
   for (const candidate of candidates) {
     if (typeof candidate !== "string" || !candidate) continue;
-    if (isLocalUiUrl(candidate)) continue;
+    if (isCurrentUiUrl(candidate)) continue;
     return candidate;
   }
   return null;
@@ -220,6 +231,11 @@ let loadedMediaKey = null;
 let pendingSearchStatusTimer = null;
 const pendingRoomJoins = new Set();
 const participantPlaybackStates = new Map();
+const participantSyncStates = new Map();
+window.__getParticipantSyncTelemetry = (participantClientId) => {
+  const telemetry = participantSyncStates.get(participantClientId);
+  return telemetry ? { ...telemetry, playbackState: participantPlaybackStates.get(participantClientId) || "paused" } : null;
+};
 const lastBroadcastSeriesContextSignatures = new Map();
 let pendingMediaSelection = null;
 let _lastLoadedMediaKey = "";
@@ -2792,6 +2808,9 @@ function getParticipantSyncMs(participant) {
     if (Number.isFinite(syncInfo?.offsetMs)) return Math.max(0, Math.round(syncInfo.offsetMs));
   }
 
+  const telemetry = participant?.clientId ? participantSyncStates.get(participant.clientId) : null;
+  if (Number.isFinite(telemetry?.offsetMs)) return Math.max(0, Math.round(telemetry.offsetMs));
+
   const value = Number(participant?.syncOffsetMs ?? participant?.latencyMs ?? participant?.pingMs ?? 0);
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
@@ -2801,6 +2820,9 @@ function isParticipantPlaybackLoading(participant) {
     ? participantPlaybackStates.get(participant.clientId)
     : null;
   if (playbackState === "loading") return true;
+
+  const telemetry = participant?.clientId ? participantSyncStates.get(participant.clientId) : null;
+  if (telemetry?.buffering === true) return true;
 
   if (typeof window.__getPlaybackSyncInfo === "function" && participant?.clientId) {
     const syncInfo = window.__getPlaybackSyncInfo(participant.clientId);
@@ -3437,9 +3459,7 @@ function clearMedia() {
     currentMediaBadge.textContent = "";
     currentMediaBadge.classList.add("hidden");
   }
-  const player = document.getElementById("player");
   const idleState = document.querySelector(".player-idle-state");
-  if (player) player.style.display = "none";
   if (idleState) idleState.classList.remove("hidden");
 }
 
@@ -3476,7 +3496,7 @@ function syncActiveRoomMedia(forceReload = false) {
     return;
   }
 
-  const effectiveUrl = roomState.currentMedia.masterPlaylistUrl || roomState.currentMedia.mediaUrl;
+  const effectiveUrl = roomState.currentMedia.mediaUrl || roomState.currentMedia.masterPlaylistUrl;
   const mediaKey = `${roomState.code}:${effectiveUrl}`;
   const mediaUrlInput = document.getElementById("mediaUrl");
   const currentLoadedUrl = String(mediaUrlInput?.value || "").trim();
@@ -4069,11 +4089,6 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
   } else if (!roomState.ui) {
     roomState.ui = createDefaultUi(nextSeriesContext);
   }
-  roomState.currentPlayback = {
-    state: "paused",
-    time: 0,
-    updatedAt: Date.now()
-  };
   sanitizeRoomUi(roomState);
 
   const pendingEpisode = getPendingEpisodeSelection(roomState);
@@ -4123,7 +4138,6 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
 
   if (state.activeRoomId === normalized && shouldReloadPlayer) {
     refreshActiveRoom();
-    syncActiveRoomMedia(true);
   }
 }
 
@@ -4573,6 +4587,28 @@ function connectWs() {
       return;
     }
 
+    if (msg.type === "room:playback-status") {
+      const roomId = normalizeRoomCode(msg.roomId);
+      if (!roomId || roomId !== state.activeRoomId || !msg.clientId) return;
+      const playbackState = ["loading", "paused", "playing"].includes(msg.playbackState)
+        ? msg.playbackState
+        : "paused";
+      participantPlaybackStates.set(msg.clientId, playbackState);
+      participantSyncStates.set(msg.clientId, {
+        buffering: msg.buffering === true,
+        offsetMs: Number.isFinite(msg.offsetMs) ? Math.max(0, msg.offsetMs) : 0,
+        updatedAt: Date.now(),
+        version: Number.isInteger(msg.version) ? msg.version : null
+      });
+      if (participantsList.querySelector("[data-playback-status]")) {
+        refreshParticipantPlaybackIndicators();
+        refreshParticipantSyncIndicators();
+      } else {
+        renderParticipants();
+      }
+      return;
+    }
+
     if (msg.type === "series-context:set") {
       const roomId = normalizeRoomCode(msg.roomId);
       if (!roomId || msg.originId === clientId) return;
@@ -4632,7 +4668,6 @@ function connectWs() {
         lastSyncMediaKey = "";
         syncMediaBlockUntil = 0;
         refreshActiveRoom();
-        syncActiveRoomMedia(true);
       }
       return;
     }
@@ -5054,7 +5089,6 @@ function startUiClock() {
     updateSessionCounter();
     updateRoomsDirectoryClock();
   }, 1000);
-  setInterval(refreshParticipantSyncIndicators, 250);
   setInterval(() => {
     if (!queryRoom && state.ws?.readyState === WebSocket.OPEN) {
       sendWs({

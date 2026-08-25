@@ -1,10 +1,12 @@
+import { getRelativeSeekPosition } from "./playback-policy.js";
+
 const elements = {
   activeRoom: document.getElementById("activeRoom"),
   connectionState: document.getElementById("connectionState"),
   currentMediaLabel: document.getElementById("currentMediaLabel"),
   mediaUrl: document.getElementById("mediaUrl"),
   playbackState: document.getElementById("playbackState"),
-  player: document.getElementById("player") || document.getElementById("video"),
+  player: document.querySelector("[data-current-room-shell] #player") || document.getElementById("video"),
   revisionLabel: document.getElementById("revisionLabel")
 };
 
@@ -13,7 +15,6 @@ const RECONNECT_DELAY_MS = 1_200;
 const PERIODIC_SYNC_INTERVAL_MS = 3_000;
 const HARD_SYNC_THRESHOLD_SEC = 0.15;
 const SOFT_SYNC_THRESHOLD_SEC = 0.04;
-const Hls = window.Hls;
 const DIAGNOSTIC_STORAGE_KEY = "anytogether:sync-diagnostics";
 const MAX_DIAGNOSTIC_ENTRIES = 300;
 
@@ -24,47 +25,50 @@ const state = {
   connectionGeneration: 0,
   hls: null,
   lastHlsRecoveryAt: 0,
-  lastHlsLoadVersion: null,
   lastSyncErrorMs: 0,
   playbackBlocked: false,
-  mediaBuffering: false,
   reconnectTimer: null,
-  remotePlayUntil: 0,
-  remoteSeek: null,
   pendingSeek: null,
   resetRateTimer: null,
+  roundTripMs: null,
   roomId: null,
   roomState: null,
   sourceId: null,
-  playbackEvents: [],
-  isApplyingRemoteEvent: false
+  sourceGeneration: 0,
+  playbackEvents: []
 };
 
 function getClientId() {
   const storageKey = "anytogether:sync-client-id";
   try {
+    if (typeof window.__anyTogetherClientId === "string" && window.__anyTogetherClientId) {
+      return window.__anyTogetherClientId;
+    }
     const existing = sessionStorage.getItem(storageKey);
     if (existing) {
+      window.__anyTogetherClientId = existing;
       return existing;
     }
     const clientId = crypto.randomUUID();
     sessionStorage.setItem(storageKey, clientId);
+    window.__anyTogetherClientId = clientId;
     return clientId;
   } catch {
-    return crypto.randomUUID();
+    const clientId = crypto.randomUUID();
+    window.__anyTogetherClientId = clientId;
+    return clientId;
   }
 }
 
 function logSyncEvent(title, detail = "") {
   window.dispatchEvent(new CustomEvent("anytogether:sync-log", { detail: { title, detail } }));
   console.info(`[Sync] ${title}`, detail);
-  storeDiagnostic({ type: "event", title, detail });
 }
 
 function storeDiagnostic(entry) {
   try {
     const stored = JSON.parse(localStorage.getItem(DIAGNOSTIC_STORAGE_KEY) || "[]");
-    const diagnostics = Array.isArray(stored) ? stored : [];
+    const diagnostics = (Array.isArray(stored) ? stored : []).map(redactDiagnostic);
     diagnostics.push(redactDiagnostic({ at: Date.now(), ...entry }));
     localStorage.setItem(DIAGNOSTIC_STORAGE_KEY, JSON.stringify(diagnostics.slice(-MAX_DIAGNOSTIC_ENTRIES)));
   } catch {}
@@ -75,8 +79,17 @@ function redactDiagnostic(value) {
     if (typeof item !== "string") {
       return item;
     }
-    return item.replace(/https:\/\/[^\s"']+/gi, "[redacted-url]");
+    return item.replace(/https?:\/\/[^\s"']+/gi, sanitizeDiagnosticUrl);
   }));
+}
+
+function sanitizeDiagnosticUrl(value) {
+  try {
+    const url = new URL(value);
+    return `${url.origin}/[redacted-path]`;
+  } catch {
+    return "[redacted-url]";
+  }
 }
 
 function recordPlaybackEvent(type, player) {
@@ -85,11 +98,37 @@ function recordPlaybackEvent(type, player) {
     at: Date.now(),
     currentTime: player.currentTime,
     readyState: player.readyState,
-    paused: player.paused
+    paused: player.paused,
+    muted: player.muted,
+    volume: player.volume
   });
   if (state.playbackEvents.length > 500) {
     state.playbackEvents.splice(0, state.playbackEvents.length - 500);
   }
+}
+
+function recordHlsFragmentEvent(type, data) {
+  const fragment = data?.frag;
+  let host = null;
+  try {
+    host = fragment?.url ? new URL(fragment.url).host : null;
+  } catch {}
+  window.dispatchEvent(new CustomEvent("anytogether:hls-fragment", {
+    detail: {
+      at: Date.now(),
+      type,
+      host,
+      level: fragment?.level ?? null,
+      sequenceNumber: fragment?.sn ?? null,
+      start: fragment?.start ?? null,
+      duration: fragment?.duration ?? null,
+      loadedBytes: fragment?.stats?.loaded ?? null,
+      totalBytes: fragment?.stats?.total ?? null,
+      loadingStartMs: fragment?.stats?.loading?.start ?? null,
+      loadingFirstMs: fragment?.stats?.loading?.first ?? null,
+      loadingEndMs: fragment?.stats?.loading?.end ?? null
+    }
+  }));
 }
 
 function setConnectionState(label) {
@@ -102,7 +141,20 @@ function setPlaybackState() {
   if (!elements.player || !elements.playbackState) {
     return;
   }
-  elements.playbackState.textContent = elements.player.paused ? "Paused" : "Playing";
+  const paused = state.roomState?.media
+    ? state.roomState.playback.paused
+    : elements.player.paused;
+  elements.playbackState.textContent = paused ? "Paused" : "Playing";
+}
+
+function setPlaybackBlocked(blocked) {
+  if (state.playbackBlocked === blocked) {
+    return;
+  }
+  state.playbackBlocked = blocked;
+  window.dispatchEvent(new CustomEvent("anytogether:playback-activation", {
+    detail: { needed: blocked }
+  }));
 }
 
 function estimateServerNow() {
@@ -124,6 +176,38 @@ function clampPosition(position, duration) {
     return Math.max(0, position);
   }
   return Math.max(0, Math.min(position, Math.max(0, duration - 0.04)));
+}
+
+function getCurrentSyncErrorSec() {
+  const player = elements.player;
+  const roomState = state.roomState;
+  if (!player || !roomState?.media || player.readyState < HTMLMediaElement.HAVE_METADATA) {
+    return 0;
+  }
+  const expectedPosition = clampPosition(getPositionAt(roomState, estimateServerNow()), player.duration);
+  return expectedPosition - player.currentTime;
+}
+
+function getPlaybackSyncInfo() {
+  const player = elements.player;
+  const roomState = state.roomState;
+  const errorMs = Math.round(Math.abs(getCurrentSyncErrorSec()) * 1_000);
+  state.lastSyncErrorMs = errorMs;
+  const buffering = Boolean(
+    player &&
+    roomState?.media &&
+    (player.seeking || (
+      !roomState.playback.paused && player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+    ))
+  );
+  return {
+    active: Boolean(roomState?.media),
+    authoritativePaused: roomState?.playback?.paused ?? true,
+    buffering,
+    offsetMs: errorMs,
+    playbackState: buffering ? "loading" : player?.paused ? "paused" : "playing",
+    version: roomState?.version ?? null
+  };
 }
 
 function isSocketOpen() {
@@ -232,7 +316,6 @@ function processServerMessage(message) {
     if (!Number.isFinite(state.roundTripMs) || roundTripMs <= state.roundTripMs) {
       state.clockOffsetMs = estimatedOffset;
       state.roundTripMs = roundTripMs;
-      storeDiagnostic({ type: "clock", roundTripMs, clockOffsetMs: estimatedOffset });
     }
     return;
   }
@@ -261,11 +344,6 @@ function applySnapshot(nextState, serverTimeMs) {
   }
 
   const previousSourceId = state.roomState?.media?.id || null;
-  storeDiagnostic({
-    type: "delivery",
-    deliveryMs: Math.max(0, Date.now() - (serverTimeMs - state.clockOffsetMs)),
-    version: nextState.version
-  });
   state.roomState = nextState;
   if (state.pendingSeek && nextState.version > state.pendingSeek.baseVersion) {
     const confirmedPosition = getPositionAt(nextState, serverTimeMs);
@@ -284,7 +362,7 @@ function applySnapshot(nextState, serverTimeMs) {
     loadSource(nextState.media);
   }
 
-  window.setTimeout(() => synchronizePlayer("room-update", serverTimeMs), 0);
+  window.setTimeout(() => synchronizePlayer("room-update"), 0);
 }
 
 function isRoomState(value) {
@@ -313,53 +391,44 @@ function sendAction(pendingAction) {
     mediaId: roomState.media?.id ?? null
   };
   state.connection.send(JSON.stringify({ action, type: "action" }));
+  window.dispatchEvent(new CustomEvent("anytogether:action-sent", {
+    detail: { actionType: action.type, knownVersion: action.knownVersion }
+  }));
   return true;
 }
 
-function synchronizePlayer(reason, serverTimeMs = estimateServerNow()) {
+function synchronizePlayer(reason) {
   const player = elements.player;
   const roomState = state.roomState;
   if (!player || !roomState?.media || player.readyState < HTMLMediaElement.HAVE_METADATA) {
     return;
   }
-  const expectedPosition = clampPosition(getPositionAt(roomState, serverTimeMs), player.duration);
+  const expectedPosition = clampPosition(getPositionAt(roomState, estimateServerNow()), player.duration);
   const error = expectedPosition - player.currentTime;
   const absoluteError = Math.abs(error);
   state.lastSyncErrorMs = Math.round(absoluteError * 1_000);
-  storeDiagnostic({ type: "sync", reason, errorMs: state.lastSyncErrorMs, version: roomState.version });
-
   if (roomState.playback.paused) {
     if (!player.paused) {
-      withRemoteControl(() => player.pause());
+      player.pause();
     }
     if (absoluteError > SOFT_SYNC_THRESHOLD_SEC) {
-      withRemoteControl(() => setRemotePosition(player, expectedPosition));
-      startHlsLoadForState(roomState, expectedPosition);
+      recordPlaybackEvent(`sync-seek:${reason}`, player);
+      player.currentTime = expectedPosition;
     }
     player.playbackRate = 1;
-  } else {
-    if (absoluteError > HARD_SYNC_THRESHOLD_SEC || player.paused) {
-      withRemoteControl(() => setRemotePosition(player, expectedPosition));
-      startHlsLoadForState(roomState, expectedPosition);
-    } else if (absoluteError > SOFT_SYNC_THRESHOLD_SEC) {
-      player.playbackRate = error > 0 ? 1.04 : 0.96;
-      resetPlaybackRate(player);
-    }
-    requestAuthoritativePlayback(player);
-  }
-
-  if (reason === "room-update") {
-    logSyncEvent("Room timeline applied", { version: roomState.version, errorMs: state.lastSyncErrorMs });
-  }
-  setPlaybackState();
-}
-
-function startHlsLoadForState(roomState, positionSec) {
-  if (roomState.media?.kind !== "hls" || !state.hls || state.lastHlsLoadVersion === roomState.version) {
     return;
   }
-  state.lastHlsLoadVersion = roomState.version;
-  state.hls.startLoad(positionSec);
+
+  if (absoluteError > HARD_SYNC_THRESHOLD_SEC || player.paused) {
+    recordPlaybackEvent(`sync-seek:${reason}`, player);
+    player.currentTime = expectedPosition;
+  } else if (absoluteError > SOFT_SYNC_THRESHOLD_SEC) {
+    recordPlaybackEvent(`sync-rate:${reason}`, player);
+    player.playbackRate = error > 0 ? 1.04 : 0.96;
+    resetPlaybackRate(player);
+  }
+
+  requestAuthoritativePlayback(player);
 }
 
 function resetPlaybackRate(player) {
@@ -373,50 +442,40 @@ function resetPlaybackRate(player) {
 }
 
 function requestAuthoritativePlayback(player) {
-  if (state.playbackBlocked || !player.paused || player.ended) {
+  if (
+    state.playbackBlocked ||
+    !player.paused ||
+    player.ended
+  ) {
     return;
   }
-  state.remotePlayUntil = performance.now() + 10_000;
   void player.play().catch(() => {
-    state.playbackBlocked = true;
-    state.remotePlayUntil = 0;
+    setPlaybackBlocked(true);
     logSyncEvent("Playback needs local activation", "Click the player once to allow audio playback.");
   });
 }
 
-function withRemoteControl(callback) {
-  state.isApplyingRemoteEvent = true;
-  try {
-    callback();
-  } finally {
-    state.isApplyingRemoteEvent = false;
-  }
-}
-
-function setRemotePosition(player, positionSec) {
-  state.remoteSeek = {
-    expiresAt: performance.now() + 10_000,
-    positionSec
-  };
-  player.currentTime = positionSec;
-}
-
 function unloadSource() {
   const player = elements.player;
+  state.sourceGeneration += 1;
+  if (state.resetRateTimer !== null) {
+    window.clearTimeout(state.resetRateTimer);
+    state.resetRateTimer = null;
+  }
+  if (player) {
+    player.playbackRate = 1;
+  }
   state.hls?.destroy();
   state.hls = null;
   state.lastHlsRecoveryAt = 0;
-  state.lastHlsLoadVersion = null;
-  state.mediaBuffering = false;
+  state.pendingSeek = null;
   state.sourceId = null;
   if (!player) {
     return;
   }
-  withRemoteControl(() => {
-    player.pause();
-    player.removeAttribute("src");
-    player.load();
-  });
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
 }
 
 function loadSource(media) {
@@ -431,11 +490,11 @@ function loadSource(media) {
   }
 
   state.sourceId = media.id;
-  state.playbackBlocked = false;
+  const sourceGeneration = state.sourceGeneration;
+  setPlaybackBlocked(false);
   if (elements.mediaUrl) {
     elements.mediaUrl.value = media.url;
   }
-  player.style.display = "";
   document.querySelector(".player-idle-state")?.classList.add("hidden");
 
   if (media.kind === "mp4") {
@@ -444,32 +503,103 @@ function loadSource(media) {
     return;
   }
 
-  if (Hls.isSupported()) {
-    const hls = new Hls({ backBufferLength: 30, lowLatencyMode: false });
+  void window.__loadAnyTogetherHls().then(({ default: Hls }) => {
+    if (sourceGeneration !== state.sourceGeneration || state.sourceId !== media.id) {
+      return;
+    }
+    if (!Hls.isSupported()) {
+      if (player.canPlayType("application/vnd.apple.mpegurl")) {
+        player.src = media.url;
+        player.load();
+        return;
+      }
+      logSyncEvent("Unsupported HLS source", "This browser cannot play HLS video.");
+      return;
+    }
+
+    const hls = new Hls({
+      backBufferLength: 30,
+      lowLatencyMode: false
+    });
     state.hls = hls;
+    hls.on(Hls.Events.FRAG_LOADING, (_event, data) => recordHlsFragmentEvent("loading", data));
+    hls.on(Hls.Events.FRAG_LOADED, (_event, data) => recordHlsFragmentEvent("loaded", data));
     hls.on(Hls.Events.LEVEL_LOADED, (_event, data) => {
       if (data.details.live) {
         hls.destroy();
-        state.hls = null;
+        if (state.hls === hls) {
+          state.hls = null;
+        }
         logSyncEvent("Unsupported HLS source", "Live HLS is not supported in synchronized rooms.");
       }
     });
-    hls.on(Hls.Events.ERROR, (_event, data) => handleHlsError(hls, data));
+    hls.on(Hls.Events.ERROR, (_event, data) => handleHlsError(Hls, hls, data));
     hls.loadSource(media.url);
     hls.attachMedia(player);
-    return;
-  }
-
-  if (player.canPlayType("application/vnd.apple.mpegurl")) {
-    player.src = media.url;
-    player.load();
-    return;
-  }
-
-  logSyncEvent("Unsupported HLS source", "This browser cannot play HLS video.");
+  });
 }
 
-function handleHlsError(hls, data) {
+function getHlsFragmentDiagnostic(fragment) {
+  return fragment
+    ? {
+        duration: fragment.duration,
+        level: fragment.level,
+        sequenceNumber: fragment.sn,
+        start: fragment.start,
+        url: fragment.url
+      }
+    : null;
+}
+
+function recoverHlsMedia(hls) {
+  const now = Date.now();
+  if (now - state.lastHlsRecoveryAt < 5_000) {
+    return false;
+  }
+  state.lastHlsRecoveryAt = now;
+  hls.recoverMediaError();
+  logSyncEvent("Recovering HLS decoder at the shared position.");
+  return true;
+}
+
+function handleHlsError(Hls, hls, data) {
+  const fragment = data.frag;
+  storeDiagnostic({
+    type: "hls-error",
+    details: data.details,
+    fatal: data.fatal,
+    errorType: data.type,
+    fragment: getHlsFragmentDiagnostic(fragment),
+    hlsState: {
+      autoLevelEnabled: hls.autoLevelEnabled,
+      bandwidthEstimate: hls.bandwidthEstimate,
+      currentLevel: hls.currentLevel,
+      loadLevel: hls.loadLevel,
+      nextLoadLevel: hls.nextLoadLevel
+    },
+    recovery: data.errorAction
+      ? {
+          action: data.errorAction.action,
+          flags: data.errorAction.flags,
+          nextAutoLevel: data.errorAction.nextAutoLevel,
+          resolved: data.errorAction.resolved,
+          retryCount: data.errorAction.retryCount
+        }
+      : null,
+    response: data.response
+      ? { code: data.response.code, text: data.response.text, url: data.response.url }
+      : null,
+    stats: data.stats
+      ? {
+          aborted: data.stats.aborted,
+          bandwidthEstimate: data.stats.bwEstimate,
+          loaded: data.stats.loaded,
+          retry: data.stats.retry,
+          total: data.stats.total
+        }
+      : null,
+    url: data.url || null
+  });
   if (data.details === "bufferSeekOverHole" || data.details === "bufferNudgeOnStall") {
     hls.startLoad();
     logSyncEvent("HLS is correcting a buffer gap after the seek.");
@@ -479,12 +609,7 @@ function handleHlsError(hls, data) {
     return;
   }
   if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-    const now = Date.now();
-    if (now - state.lastHlsRecoveryAt >= 5_000) {
-      state.lastHlsRecoveryAt = now;
-      hls.recoverMediaError();
-      logSyncEvent("Recovering HLS decoder at the shared position.");
-    } else {
+    if (!recoverHlsMedia(hls)) {
       const player = elements.player;
       const targetPosition = player?.currentTime;
       hls.stopLoad();
@@ -496,13 +621,13 @@ function handleHlsError(hls, data) {
     return;
   }
   if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-    logSyncEvent("HLS segment loading failed after retries.");
+    logSyncEvent("HLS segment loading failed after retries. The source may have expired.");
     return;
   }
   logSyncEvent("HLS playback error", data.details || "Unknown HLS error");
 }
 
-function loadInterfaceMedia(url, forceReload = false) {
+function loadInterfaceMedia(url) {
   const sourceUrl = String(url || "").trim();
   if (!sourceUrl) {
     return false;
@@ -510,9 +635,6 @@ function loadInterfaceMedia(url, forceReload = false) {
 
   const media = state.roomState?.media;
   if (media?.url === sourceUrl) {
-    if (forceReload) {
-      loadSource(media);
-    }
     return true;
   }
 
@@ -525,40 +647,31 @@ function bindPlayerEvents() {
     return;
   }
 
-  player.addEventListener("loadedmetadata", () => synchronizePlayer("metadata"));
-  player.addEventListener("canplay", () => synchronizePlayer("canplay"));
+  player.addEventListener("loadedmetadata", () => {
+    if (state.roomState?.media?.kind === "hls" && !Number.isFinite(player.duration)) {
+      player.pause();
+      logSyncEvent("Unsupported HLS source", "Live HLS is not supported in synchronized rooms.");
+      return;
+    }
+    synchronizePlayer("metadata");
+  });
+  player.addEventListener("canplay", () => {
+    synchronizePlayer("canplay");
+  });
   player.addEventListener("waiting", () => {
-    state.mediaBuffering = true;
-    state.remotePlayUntil = performance.now() + 60_000;
     recordPlaybackEvent("waiting", player);
-    logSyncEvent("Buffering media at the shared position.");
   });
   player.addEventListener("playing", () => {
-    state.mediaBuffering = false;
-    state.remotePlayUntil = 0;
     recordPlaybackEvent("playing", player);
-    logSyncEvent("Playing in sync.");
   });
   player.addEventListener("seeking", () => {
     recordPlaybackEvent("seeking", player);
   });
   player.addEventListener("seeked", () => {
     recordPlaybackEvent("seeked", player);
-    const remoteSeek = state.remoteSeek;
-    const completedRemoteSeek = Boolean(
-      remoteSeek &&
-      performance.now() <= remoteSeek.expiresAt &&
-      Math.abs(player.currentTime - remoteSeek.positionSec) < 0.5
-    );
-    if (completedRemoteSeek || (remoteSeek && performance.now() > remoteSeek.expiresAt)) {
-      state.remoteSeek = null;
-    }
     synchronizePlayer("seeked");
   });
   player.addEventListener("play", () => {
-    if (performance.now() <= state.remotePlayUntil) {
-      state.remotePlayUntil = 0;
-    }
     setPlaybackState();
   });
   player.addEventListener("pause", () => {
@@ -573,8 +686,11 @@ function bindPlayerEvents() {
       networkState: player.networkState
     };
     console.warn("[Sync] Media playback error", details);
-    if (state.roomState?.media?.kind === "hls" && state.hls && player.error?.code === 3) {
-      handleHlsError(state.hls, { fatal: true, type: Hls.ErrorTypes.MEDIA_ERROR, details: "mediaError" });
+    if (state.roomState?.media?.kind === "hls") {
+      if (state.hls && player.error?.code === 3 && recoverHlsMedia(state.hls)) {
+        return;
+      }
+      logSyncEvent("HLS playback failed", "The source may have expired or the decoder rejected a segment.");
       return;
     }
     logSyncEvent("Media playback error", details);
@@ -582,7 +698,7 @@ function bindPlayerEvents() {
 }
 
 function requestAutoplay() {
-  state.playbackBlocked = false;
+  setPlaybackBlocked(false);
   synchronizePlayer("requested-autoplay");
 }
 
@@ -594,15 +710,41 @@ window.anyTogetherSyncBridge = {
   connectRoom(roomId) {
     return connectRoom(roomId);
   },
-  loadMedia(url, forceReload = false) {
-    return loadInterfaceMedia(url, forceReload);
+  loadMedia(url) {
+    return loadInterfaceMedia(url);
   },
   play() {
-    state.playbackBlocked = false;
+    setPlaybackBlocked(false);
     return sendAction({ type: "play" });
   },
   pause() {
     return sendAction({ type: "pause" });
+  },
+  toggle() {
+    if (!state.roomState?.media) {
+      return false;
+    }
+    return sendAction({ type: state.roomState.playback.paused ? "play" : "pause" });
+  },
+  seekBy(deltaSec) {
+    if (!state.roomState?.media) {
+      return false;
+    }
+    const delta = Number(deltaSec);
+    if (!Number.isFinite(delta)) {
+      return false;
+    }
+    const position = getRelativeSeekPosition(
+      state.roomState,
+      estimateServerNow(),
+      delta,
+      elements.player?.duration
+    );
+    state.pendingSeek = {
+      baseVersion: state.roomState.version,
+      positionSec: position
+    };
+    return sendAction({ positionSec: position, type: "seek" });
   },
   seek(positionSec) {
     const position = Number(positionSec);
@@ -610,6 +752,9 @@ window.anyTogetherSyncBridge = {
       return false;
     }
     if (!state.roomState) {
+      return false;
+    }
+    if (state.pendingSeek?.positionSec === position) {
       return false;
     }
     state.pendingSeek = {
@@ -628,16 +773,37 @@ window.__getPlaybackSyncInfo = (participantClientId = state.clientId) => {
   if (participantClientId !== state.clientId) {
     return null;
   }
-  return { active: true, buffering: elements.player?.readyState < HTMLMediaElement.HAVE_FUTURE_DATA, offsetMs: state.lastSyncErrorMs };
+  return getPlaybackSyncInfo();
 };
 window.__getPlaybackPipelineState = () => ({
+  activationNeeded: state.playbackBlocked,
   connected: isSocketOpen(),
   hlsActive: Boolean(state.hls),
+  hlsBandwidthEstimate: state.hls?.bandwidthEstimate ?? null,
+  hlsBuffering: Boolean(
+    state.roomState?.media?.kind === "hls" &&
+    elements.player &&
+    (elements.player.seeking || (
+      !state.roomState.playback.paused && elements.player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+    ))
+  ),
+  hlsCurrentLevel: state.hls?.currentLevel ?? null,
+  hlsLoadLevel: state.hls?.loadLevel ?? null,
+  hlsNextLoadLevel: state.hls?.nextLoadLevel ?? null,
+  localPositionSec: elements.player?.currentTime ?? null,
+  localPaused: elements.player?.paused ?? true,
+  localPlaybackRate: elements.player?.playbackRate ?? 1,
   mediaUrl: state.roomState?.media?.url || "",
+  networkState: elements.player?.networkState ?? null,
   paused: state.roomState?.playback?.paused ?? true,
   positionSec: state.roomState ? getPositionAt(state.roomState, estimateServerNow()) : null,
   ready: Boolean(elements.player && elements.player.readyState >= HTMLMediaElement.HAVE_METADATA),
+  readyState: elements.player?.readyState ?? null,
   roomId: state.roomId,
+  roundTripMs: state.roundTripMs,
+  seeking: elements.player?.seeking ?? false,
+  syncErrorMs: Math.round(Math.abs(getCurrentSyncErrorSec()) * 1_000),
+  clockOffsetMs: state.clockOffsetMs,
   version: state.roomState?.version ?? null
 });
 window.__getPlaybackEvents = () => state.playbackEvents.slice();
