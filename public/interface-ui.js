@@ -222,6 +222,8 @@ const state = {
   extensionDetected: false,
   roomsDirectory: [],
   roomStates: new Map(),
+  tmdbEpisodeCache: new Map(),
+  tmdbSeasonCache: new Map(),
   loadingRooms: false,
   authLoading: false
 };
@@ -1118,6 +1120,9 @@ function upsertRoomStateFromSnapshot(roomId, snapshot) {
   const nextCurrentMedia = mediaForMerge
     ? {
         ...mediaForMerge,
+        poster: mediaForMerge.poster || existing.currentMedia?.poster || null,
+        banner: mediaForMerge.banner || mediaForMerge.backdrop || existing.currentMedia?.banner || null,
+        backdrop: mediaForMerge.backdrop || mediaForMerge.banner || existing.currentMedia?.backdrop || null,
         masterPlaylistUrl: mediaForMerge.masterPlaylistUrl || existing.currentMedia?.masterPlaylistUrl || null,
         sourcePageUrl: mediaForMerge.sourcePageUrl || existing.currentMedia?.sourcePageUrl || null,
         seriesContext: mergePartialSeriesContext(mediaForMerge.seriesContext, previousSeriesContext)
@@ -2306,6 +2311,12 @@ function renderButtonGroup(container, items, selectedValue, getValue, getLabel, 
     button.className = "chip-button";
     button.dataset.value = String(value);
     button.textContent = getLabel(item);
+    const previewImage = item?.poster || item?.backdrop || item?.banner;
+    if (previewImage) {
+      button.style.backgroundImage = `linear-gradient(90deg, rgba(12, 16, 25, .92), rgba(12, 16, 25, .62)), url("${String(previewImage).replaceAll('"', "%22")}")`;
+      button.style.backgroundPosition = "center";
+      button.style.backgroundSize = "cover";
+    }
 
     if (String(value) === String(selectedValue)) {
       button.classList.add("is-selected");
@@ -2383,6 +2394,9 @@ function renderSeriesPanel() {
   const selectedTranslatorTitle = getSelectedTranslatorTitle() || "Auto";
 
   seriesPanel.classList.remove("hidden");
+  const seriesBanner = currentMedia.banner || currentMedia.backdrop || seriesContext?.banner || seriesContext?.backdrop || "";
+  seriesPanel.style.setProperty("--series-banner", seriesBanner ? `url(\"${String(seriesBanner).replaceAll('"', "%22")}\")` : "none");
+  seriesPanel.classList.toggle("has-series-banner", Boolean(seriesBanner));
   seriesTitleEl.textContent = title;
   seriesMetaEl.textContent = displayYear ? `(${displayYear})` : "";
   if (seasonPickerValue) seasonPickerValue.textContent = selectedSeasonTitle;
@@ -2420,7 +2434,11 @@ function renderSeriesPanel() {
     seasons,
     ui.seasonId,
     (season) => season.seasonId,
-    (season) => season.title || `Season ${season.seasonId}`,
+    (season) => {
+      const title = season.title || `Season ${season.seasonId}`;
+      const count = season.tmdbEpisodeCount || (Array.isArray(season.episodes) ? season.episodes.length : 0);
+      return count ? `${title} · ${count}` : title;
+    },
     (season) => {
       roomState.ui.seasonId = season.seasonId;
       const nextEpisode = Array.isArray(season.episodes) ? season.episodes[0] : null;
@@ -2537,7 +2555,10 @@ function renderSeriesPanel() {
 
     const thumbnail = document.createElement("span");
     thumbnail.className = "series-episode-thumb";
-    const thumbnailUrl = episode?.thumbnail || episode?.thumbnailUrl || episode?.image || episode?.poster || "";
+    const seasonNumber = Number(episode?.seasonId ?? activeSeason?.seasonId ?? 1);
+    const episodeNumber = Number(episode?.episodeId ?? episode?.episodeNumber ?? index + 1);
+    const tmdbEpisode = state.tmdbSeasonCache.get(`${getTmdbLookupTitle(currentMedia).toLowerCase()}:${seasonNumber}`)?.find((item) => Number(item.episodeNumber) === episodeNumber);
+    const thumbnailUrl = episode?.tmdbThumbnail || tmdbEpisode?.thumbnail || episode?.thumbnail || episode?.thumbnailUrl || episode?.image || episode?.poster || episode?.banner || seriesContext?.banner || seriesContext?.backdrop || "";
     if (thumbnailUrl) {
       thumbnail.style.backgroundImage = `url("${String(thumbnailUrl).replaceAll('"', '%22')}")`;
       thumbnail.classList.add("has-image");
@@ -2550,14 +2571,14 @@ function renderSeriesPanel() {
 
     const title = document.createElement("strong");
     title.className = "series-episode-title";
-    title.textContent = episode?.title || episode?.name || episode?.episodeTitle || `Episode ${index + 1}`;
+    title.textContent = episode?.tmdbTitle || tmdbEpisode?.title || episode?.title || episode?.name || episode?.episodeTitle || `Episode ${index + 1}`;
 
     const meta = document.createElement("span");
     meta.className = "series-episode-meta";
     const number = document.createElement("span");
     number.textContent = `S${episode?.seasonId || activeSeason?.seasonId || 1} E${index + 1}`;
     const duration = document.createElement("span");
-    duration.textContent = formatEpisodeDuration(episode);
+    duration.textContent = formatEpisodeDuration({ ...episode, runtime: episode?.tmdbRuntime || tmdbEpisode?.runtime || episode?.runtime });
     meta.append(number, duration);
     overlay.append(title, meta);
     thumbnail.appendChild(overlay);
@@ -4075,6 +4096,12 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
   roomState.currentMedia = {
     mediaUrl: payload.mediaUrl,
     masterPlaylistUrl: payload.masterPlaylistUrl || null,
+    poster: payload.poster || payload.posterUrl || previousMedia?.poster || null,
+    banner: payload.banner || payload.bannerUrl || payload.backdrop || previousMedia?.banner || previousMedia?.backdrop || null,
+    backdrop: payload.backdrop || payload.backdropUrl || payload.banner || previousMedia?.backdrop || previousMedia?.banner || null,
+    tmdbTitle: previousMedia?.tmdbTitle || null,
+    tmdbLookupTitle: previousMedia?.tmdbLookupTitle || null,
+    tmdbLanguage: previousMedia?.tmdbLanguage || null,
     pageUrl: nextPageUrl,
     sourcePageUrl: nextSourcePageUrl,
     title: payload.title || nextSeriesContext?.title || previousMedia?.title || null,
@@ -4090,6 +4117,7 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
     roomState.ui = createDefaultUi(nextSeriesContext);
   }
   sanitizeRoomUi(roomState);
+  void enrichCurrentMediaFromTmdb(roomState, shouldBroadcast);
 
   const pendingEpisode = getPendingEpisodeSelection(roomState);
   const payloadSeasonId = Number(nextSeriesContext?.currentSeasonId);
@@ -4131,6 +4159,13 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
       pageUrl: payload.pageUrl || previousMedia?.pageUrl || null,
       sourcePageUrl: payload.sourcePageUrl || previousMedia?.sourcePageUrl || null,
       title: payload.title || nextSeriesContext?.title || null,
+      poster: roomState.currentMedia.poster,
+      banner: roomState.currentMedia.banner,
+      backdrop: roomState.currentMedia.backdrop,
+      tmdbTitle: roomState.currentMedia.tmdbTitle,
+      tmdbLookupTitle: roomState.currentMedia.tmdbLookupTitle,
+      tmdbLanguage: roomState.currentMedia.tmdbLanguage,
+      artLookupKey: roomState.currentMedia.artLookupKey,
       seriesContext: nextSeriesContext,
       originId: clientId
     });
@@ -4138,6 +4173,97 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
 
   if (state.activeRoomId === normalized && shouldReloadPlayer) {
     refreshActiveRoom();
+  }
+}
+
+function getTmdbLanguage() {
+  const language = normalizeLanguage(state.language || navigator.language);
+  return /^[a-z]{2}(?:-[A-Z]{2})?$/.test(language) ? language : "en-US";
+}
+
+function getTmdbSeriesTitle(media) {
+  return String(media?.seriesContext?.title || media?.title || "")
+    .replace(/\s*\[[^\]]*\]\s*$/u, "")
+    .replace(/\s*\([^)]*\)\s*$/u, "")
+    .trim();
+}
+
+function getTmdbLookupTitle(media) {
+  return media?.tmdbLookupTitle || getTmdbSeriesTitle(media);
+}
+
+async function enrichCurrentMediaFromTmdb(roomState, shouldBroadcast) {
+  const media = roomState?.currentMedia;
+  const title = getTmdbLookupTitle(media);
+  if (!media || !title) return;
+  const language = getTmdbLanguage();
+  const lookupKey = `${title}:${media.mediaUrl}:${language}`;
+  if (media.artLookupKey === lookupKey) return;
+  media.artLookupKey = lookupKey;
+  media.tmdbLookupTitle = title;
+  media.tmdbLanguage = language;
+  try {
+    const artResponse = await fetch(resolveBackendUrl(`/api/media-art?query=${encodeURIComponent(title)}&language=${encodeURIComponent(language)}`));
+    if (artResponse.ok) {
+      const match = (await artResponse.json()).results?.[0];
+      if (match) {
+        media.poster ||= match.poster;
+        media.banner ||= match.banner;
+        media.backdrop ||= match.banner;
+        media.tmdbTitle ||= match.title || null;
+      }
+    }
+    await enrichSeriesEpisodesFromTmdb(roomState, title, language);
+    if (state.activeRoomId === roomState.code) {
+      renderSeriesPanel();
+      renderPlaylist();
+    }
+    if (shouldBroadcast && state.activeRoomId === roomState.code) {
+      sendWs({ type: "media:set", roomId: roomState.code, mediaUrl: media.mediaUrl, masterPlaylistUrl: media.masterPlaylistUrl, pageUrl: media.pageUrl, sourcePageUrl: media.sourcePageUrl, title: media.title, poster: media.poster, banner: media.banner, backdrop: media.backdrop, tmdbTitle: media.tmdbTitle, tmdbLookupTitle: media.tmdbLookupTitle, tmdbLanguage: media.tmdbLanguage, artLookupKey: media.artLookupKey, seriesContext: media.seriesContext, originId: clientId });
+    }
+  } catch {
+    media.artLookupKey = null;
+  }
+}
+
+async function enrichSeriesEpisodesFromTmdb(roomState, title, language) {
+  const context = roomState.currentMedia?.seriesContext;
+  if (!context) return;
+  const seasons = Array.isArray(context.seasons) ? context.seasons : [];
+  try {
+    const seasonsResponse = await fetch(resolveBackendUrl(`/api/tv-seasons?query=${encodeURIComponent(title)}&language=${encodeURIComponent(language)}`));
+    if (seasonsResponse.ok) {
+      const result = await seasonsResponse.json();
+      const byId = new Map((result.seasons || []).map((season) => [Number(season.seasonId), season]));
+      for (const season of seasons) {
+        const tmdbSeason = byId.get(Number(season.seasonId));
+        if (!tmdbSeason) continue;
+        season.tmdbTitle = tmdbSeason.title || season.tmdbTitle || null;
+        season.title = tmdbSeason.title || season.title;
+        season.airDate = tmdbSeason.airDate || season.airDate || null;
+        season.poster = tmdbSeason.poster || season.poster || null;
+        season.tmdbEpisodeCount = tmdbSeason.episodeCount || season.tmdbEpisodeCount || null;
+      }
+    }
+  } catch { return; }
+  for (const season of seasons) {
+    const seasonNumber = Number(season.seasonId);
+    if (!Number.isFinite(seasonNumber) || season.tmdbLookupDone) continue;
+    season.tmdbLookupDone = true;
+    try {
+      const response = await fetch(resolveBackendUrl(`/api/tv-episodes?query=${encodeURIComponent(title)}&season=${seasonNumber}&language=${encodeURIComponent(language)}`));
+      if (!response.ok) continue;
+      const result = await response.json();
+      state.tmdbSeasonCache.set(`${title.toLowerCase()}:${seasonNumber}`, result.episodes || []);
+      const byNumber = new Map((result.episodes || []).map((episode) => [Number(episode.episodeNumber), episode]));
+      for (const episode of Array.isArray(season.episodes) ? season.episodes : []) {
+        const match = byNumber.get(Number(episode.episodeId ?? episode.episodeNumber));
+        if (!match) continue;
+        episode.tmdbTitle = match.title || episode.tmdbTitle || null;
+        episode.tmdbThumbnail = match.thumbnail || episode.tmdbThumbnail || null;
+        episode.tmdbRuntime = match.runtime || episode.tmdbRuntime || null;
+      }
+    } catch { season.tmdbLookupDone = false; }
   }
 }
 
@@ -4157,6 +4283,13 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
     pageUrl: payload.pageUrl || nextSeriesContext?.resolver?.pageUrl || previousMedia?.pageUrl || null,
     sourcePageUrl: payload.sourcePageUrl || nextSeriesContext?.resolver?.pageUrl || previousMedia?.sourcePageUrl || null,
     title: payload.title || nextSeriesContext?.title || previousMedia?.title || null,
+    poster: previousMedia?.poster || null,
+    banner: previousMedia?.banner || null,
+    backdrop: previousMedia?.backdrop || null,
+    tmdbTitle: previousMedia?.tmdbTitle || null,
+    tmdbLookupTitle: previousMedia?.tmdbLookupTitle || null,
+    tmdbLanguage: previousMedia?.tmdbLanguage || null,
+    artLookupKey: previousMedia?.artLookupKey || null,
     seriesContext: nextSeriesContext,
     updatedAt: Date.now(),
     addedToPlaylistId: previousMedia?.addedToPlaylistId || null
@@ -4165,6 +4298,7 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
     preferContextSelection
   });
   sanitizeRoomUi(roomState);
+  void enrichCurrentMediaFromTmdb(roomState, false);
   state.roomStates.set(normalized, roomState);
 
   if (state.activeRoomId === normalized) {
