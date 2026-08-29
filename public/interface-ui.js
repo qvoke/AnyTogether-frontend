@@ -3052,7 +3052,9 @@ function renderPlaylist() {
     : [];
   const seasonPanelTitle = document.getElementById("seasonPanelTitle");
   if (seasons.length > 0) {
-    if (seasonPanelTitle) seasonPanelTitle.textContent = "Seasons";
+    if (seasonPanelTitle) {
+      seasonPanelTitle.textContent = roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia) || "Seasons";
+    }
     const selectedSeasonId = Number(roomState.ui?.seasonId);
     seasons.forEach((season) => {
       const card = document.createElement("button");
@@ -3080,7 +3082,7 @@ function renderPlaylist() {
     });
     return;
   }
-  if (seasonPanelTitle) seasonPanelTitle.textContent = "Playlist";
+  if (seasonPanelTitle) seasonPanelTitle.textContent = roomState?.currentMedia ? "Playlist" : "Seasons";
 
   if (!roomState?.playlist?.length) {
     const placeholder = document.createElement("div");
