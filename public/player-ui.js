@@ -91,6 +91,11 @@ function createControls() {
   `;
   shell.appendChild(div);
   UI.controls = div;
+  const seriesControls = document.getElementById('playerSeriesControls');
+  const rightControls = div.querySelector('.controls-right');
+  if (seriesControls && rightControls) {
+    rightControls.prepend(seriesControls);
+  }
 
   UI.playBtn = div.querySelector('.play-btn');
   UI.progressBar = div.querySelector('.progress-bar');

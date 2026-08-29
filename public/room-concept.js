@@ -45,13 +45,13 @@ function resetPickerMenu(details) {
 }
 
 function closeOtherPickers(activeDetails) {
-  document.querySelectorAll("#seriesPanel .concept-up-next-controls details[open]").forEach((details) => {
+  document.querySelectorAll("#seasonPicker, #translatorPicker").forEach((details) => {
     if (details !== activeDetails) details.removeAttribute("open");
   });
 }
 
 function initializePickerBehavior() {
-  const pickers = document.querySelectorAll("#seriesPanel .concept-up-next-controls details");
+  const pickers = document.querySelectorAll("#seasonPicker, #translatorPicker");
 
   pickers.forEach((details) => {
     details.addEventListener("toggle", () => {
@@ -65,7 +65,7 @@ function initializePickerBehavior() {
   });
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest("#seriesPanel .concept-up-next-controls details")) return;
+    if (event.target.closest("#seasonPicker, #translatorPicker")) return;
     pickers.forEach((details) => details.removeAttribute("open"));
   });
 }

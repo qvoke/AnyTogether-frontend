@@ -2299,6 +2299,15 @@
     .concept-picker-menu button { padding:7px; border-radius:6px; background:transparent; color:#d9d6e8; text-align:left; }
     .concept-picker-menu button:hover { background:rgba(152,124,255,.18); }
     .concept-add-playlist { display:grid; width:32px; height:32px; place-items:center; border-radius:8px; background:#1d1e2d; color:var(--accent-2); font-size:1.2rem; }
+    #playerSeriesControls { display:flex; align-items:center; gap:6px; margin:0 4px; }
+    #playerSeriesControls details { position:relative; }
+    #playerSeriesControls .concept-picker { height:28px; box-sizing:border-box; padding:5px 9px; border:1px solid rgba(255,255,255,.28); background:transparent; color:#fff; font-size:.7rem; }
+    #playerSeriesControls .concept-picker-menu { top:auto; bottom:calc(100% + 6px); }
+    .concept-season-card { display:grid; width:100%; box-sizing:border-box; grid-template-columns:64px minmax(0,1fr); gap:10px; margin-bottom:8px; padding:8px; border:1px solid rgba(255,255,255,.06); border-radius:10px; background:#1d1e2d; color:var(--text); text-align:left; cursor:pointer; }
+    .concept-season-card:hover, .concept-season-card.is-selected { border-color:rgba(152,124,255,.65); background:rgba(152,124,255,.12); }
+    .concept-season-card img { width:64px; height:86px; border-radius:7px; object-fit:cover; background:#25263a; }
+    .concept-season-card .season-name { overflow:hidden; font-size:.8rem; font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
+    .concept-season-card .season-meta { margin-top:5px; color:#9a96ad; font-size:.68rem; line-height:1.4; }
     .concept-episode-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:0; scroll-snap-type:x proximity; scrollbar-width:none; scrollbar-color:transparent transparent; }
     .concept-episode-grid::-webkit-scrollbar { width:0; height:0; }
     .concept-episode-grid button { position:relative; flex:0 0 187px; width:187px; height:104px; aspect-ratio:16/9; min-height:0; padding:0; overflow:hidden; border:2px solid transparent; border-radius:10px; background:#202537; color:#f2efff; text-align:left; scroll-snap-align:start; }
@@ -4087,7 +4096,7 @@
         <button id="sidebarCopyCodeBtn" class="hidden" type="button"></button>
       </section>
       <section id="playlistPanel" class="concept-sidebar-panel">
-        <button class="concept-panel-header" type="button"><span class="concept-playlist-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span>Playlist</span><span>›</span></button>
+        <button class="concept-panel-header" type="button"><span class="concept-playlist-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span id="seasonPanelTitle">Seasons</span><span>›</span></button>
         <div class="concept-playlist-content"><div id="playlistList"></div><div id="demoPlaylistList" class="hidden"></div><button id="addToPlaylistButton" class="hidden" type="button">Add current</button><button id="suggestButton" class="hidden" type="button">Suggest</button></div>
       </section>
       <section id="historyPanel" class="concept-sidebar-panel">
@@ -4107,6 +4116,10 @@
         <video id="player" class="video-surface" preload="auto" playsinline></video>
         <div class="player-media-overlay"><strong id="playerMediaTitle"></strong><span id="playerMediaTime">00:00 / 00:00</span></div>
         <div class="player-idle-state"><div class="player-idle-icon">▶</div><p>No media loaded — search above or paste a URL</p></div>
+        <div id="playerSeriesControls">
+          <details id="seasonPicker"><summary class="concept-picker"><span id="seasonPickerValue">Season 1</span></summary><div id="seasonButtons" class="concept-picker-menu"></div></details>
+          <details id="translatorPicker"><summary class="concept-picker"><span id="translatorPickerValue">English</span></summary><div id="translatorButtons" class="concept-picker-menu"></div></details>
+        </div>
         <div id="qualityIndicator" class="quality-indicator hidden"><span id="qiRequested"></span><span id="qiActive"></span></div>
         <div id="playerSettingsPanel" class="player-settings-panel">
           <div class="settings-section"><div class="settings-label">Quality</div><div id="settingsQualityRow" class="settings-row"></div></div>
@@ -4117,8 +4130,8 @@
         </div>
       </section>
       <section id="seriesPanel" class="concept-up-next">
-        <header class="concept-up-next-header"><h2>Up Next in Series</h2><div class="concept-up-next-controls"><details id="seasonPicker"><summary class="concept-picker"><span id="seasonPickerValue">Season 1</span></summary><div id="seasonButtons" class="concept-picker-menu"></div></details><details id="translatorPicker"><summary class="concept-picker"><span id="translatorPickerValue">English</span></summary><div id="translatorButtons" class="concept-picker-menu"></div></details><button id="conceptAddPlaylistButton" type="button" class="concept-add-playlist">+</button></div></header>
-        <div id="seriesTitle" class="hidden"></div><div id="seriesMeta" class="hidden"></div>
+        <header class="concept-up-next-header"><h2>Up Next in Series</h2></header>
+        <div id="seriesTitle" class="series-picker-title"></div><div id="seriesMeta" class="hidden"></div>
         <details id="episodePicker" open><summary class="hidden"><span id="episodePickerValue"></span></summary><div id="seriesEpisodes" class="concept-episode-grid"></div></details>
       </section>
     </main>

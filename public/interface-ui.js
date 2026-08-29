@@ -3047,6 +3047,40 @@ function renderChat() {
 function renderPlaylist() {
   const roomState = getActiveRoomState();
   playlistList.textContent = "";
+  const seasons = Array.isArray(roomState?.currentMedia?.seriesContext?.seasons)
+    ? roomState.currentMedia.seriesContext.seasons
+    : [];
+  const seasonPanelTitle = document.getElementById("seasonPanelTitle");
+  if (seasons.length > 0) {
+    if (seasonPanelTitle) seasonPanelTitle.textContent = "Seasons";
+    const selectedSeasonId = Number(roomState.ui?.seasonId);
+    seasons.forEach((season) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "concept-season-card";
+      card.classList.toggle("is-selected", Number(season.seasonId) === selectedSeasonId);
+      const poster = document.createElement("img");
+      poster.alt = "";
+      poster.src = season.poster || season.backdrop || roomState.currentMedia?.poster || "";
+      const copy = document.createElement("div");
+      const name = document.createElement("div");
+      name.className = "season-name";
+      name.textContent = season.tmdbTitle || season.title || `Season ${season.seasonId}`;
+      const meta = document.createElement("div");
+      meta.className = "season-meta";
+      const episodeCount = Array.isArray(season.episodes) ? season.episodes.length : 0;
+      const totalEpisodeCount = season.tmdbEpisodeCount || episodeCount;
+      meta.textContent = `${totalEpisodeCount} episodes${season.airDate ? ` · ${season.airDate}` : ""}`;
+      copy.append(name, meta);
+      card.append(poster, copy);
+      card.addEventListener("click", () => {
+        seasonButtonsEl.querySelector(`button[data-value="${CSS.escape(String(season.seasonId))}"]`)?.click();
+      });
+      playlistList.appendChild(card);
+    });
+    return;
+  }
+  if (seasonPanelTitle) seasonPanelTitle.textContent = "Playlist";
 
   if (!roomState?.playlist?.length) {
     const placeholder = document.createElement("div");
