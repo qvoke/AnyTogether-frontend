@@ -2187,7 +2187,7 @@
     /* Live room concept shell */
     .concept-room-shell {
       display: grid;
-      grid-template-columns: minmax(280px,1fr) minmax(0,3fr) minmax(280px,1fr);
+      grid-template-columns: minmax(230px,1fr) minmax(0,calc((100vh - 94px - 14px - 168px) * 1.7777778)) minmax(230px,1fr);
       gap: 17px;
       height: calc(100vh - 94px);
       min-height: 0;
@@ -2254,7 +2254,7 @@
     .concept-sidebar-panel.is-collapsed { flex:0 0 52px; }
     .concept-sidebar-panel.is-collapsed .concept-playlist-content { height:0; padding-top:0; padding-bottom:0; opacity:0; overflow:hidden; visibility:hidden; }
     .concept-sidebar-panel.is-collapsed .concept-panel-header > span:last-child { transform:rotate(-90deg); }
-    .concept-room-main { display:flex; flex-direction:column; gap:14px; overflow-y:auto; }
+    .concept-room-main { display:flex; flex-direction:column; gap:14px; overflow:hidden; }
     .concept-search-bar { display:flex; align-items:center; gap:8px; min-height:52px; }
     .concept-search-bar > button:first-child { display:flex; height:40px; align-items:center; gap:8px; padding:0 12px; border:1px solid rgba(255,255,255,.05); border-radius:11px; background:#171827; color:#bcb8cf; font-size:.75rem; font-weight:700; }
     .concept-search-bar > button:first-child span:first-child { color:var(--accent-2); font-size:1rem; }
@@ -2262,14 +2262,14 @@
     .concept-search-input svg { width:17px; height:17px; }
     .concept-search-input input { width:100%; border:0; outline:0; background:transparent; color:var(--text); }
     .concept-search-input input::placeholder { color:#6d6a7d; }
-    .concept-player { order:2; flex:0 0 auto; align-self:center; width:100%; aspect-ratio:16/9; min-height:0; overflow:hidden; border:1px solid rgba(255,255,255,.05); border-radius:14px; background:#05060c; }
-    .concept-player video { display:block; width:100%; height:100%; min-height:inherit; aspect-ratio:auto; object-fit:contain; background:#050709; }
+    .concept-player { order:2; flex:0 0 auto; align-self:center; width:min(100%, calc((100vh - 94px - 14px - 168px) * 1.7777778)); height:auto; aspect-ratio:16/9; min-height:0; overflow:hidden; border:1px solid rgba(255,255,255,.05); border-radius:14px; background:#05060c; }
+    .concept-player video { position:absolute; inset:0; display:block; width:100%; height:100%; min-height:inherit; aspect-ratio:auto; object-fit:contain; background:#050709; }
     .concept-player .player-media-overlay { z-index:4; }
     .concept-player .player-media-overlay { display:none; }
     .concept-player.player-shell { border:1px solid rgba(255,255,255,.05); border-radius:14px; background:#05060c; }
     .concept-player.player-shell video { border:0; border-radius:14px; }
     .concept-player.player-shell .custom-player-controls { border-radius:0 0 14px 14px; }
-    .concept-up-next { order:3; padding:14px; }
+    .concept-up-next { order:3; flex:0 0 168px; min-height:168px; padding:14px; }
     #seriesPanel.concept-up-next { position:relative; display:block; align-self:center; width:100%; flex-direction:initial; gap:0; padding:14px; border:1px solid rgba(255,255,255,.05); border-radius:14px; background:#171827; box-shadow:none; }
     #seriesPanel.has-episode-overflow-left::before, #seriesPanel.has-episode-overflow-right::after { position:absolute; top:64px; bottom:14px; z-index:3; width:28px; pointer-events:none; content:""; }
     #seriesPanel.has-episode-overflow-left::before { left:14px; background:linear-gradient(90deg,#171827,rgba(23,24,39,0)); }
@@ -2299,6 +2299,22 @@
     .concept-picker-menu button { padding:7px; border-radius:6px; background:transparent; color:#d9d6e8; text-align:left; }
     .concept-picker-menu button:hover { background:rgba(152,124,255,.18); }
     .concept-add-playlist { display:grid; width:32px; height:32px; place-items:center; border-radius:8px; background:#1d1e2d; color:var(--accent-2); font-size:1.2rem; }
+    #playerSeriesControls { position:absolute; right:92px; bottom:8px; z-index:8; display:flex; align-items:center; gap:6px; }
+    #playerSeriesControls .concept-picker::after { display:none; }
+    #playerSeriesControls .concept-autoplay-picker { position:relative; width:36px; min-width:36px; height:22px; padding:0; border:1px solid rgba(255,255,255,.9); border-radius:12px; background:transparent; color:#fff; opacity:.85; }
+    #playerSeriesControls .concept-autoplay-picker::before { position:absolute; top:2px; left:2px; z-index:1; display:flex; width:16px; height:16px; align-items:center; justify-content:center; border-radius:50%; background:rgba(255,255,255,.96); color:#17181f; content:"II"; font-family:Arial,sans-serif; font-size:.5rem; font-weight:900; }
+    #playerSeriesControls .concept-autoplay-picker::after { position:absolute; top:10px; right:4px; left:4px; display:block; height:1px; background:rgba(255,255,255,.85); content:""; }
+    #playerSeriesControls .concept-autoplay-picker.is-active::before { right:2px; left:auto; content:"▶"; font-size:.5rem; }
+    .concept-season-card { display:grid; width:100%; box-sizing:border-box; grid-template-columns:64px minmax(0,1fr); gap:10px; margin-bottom:8px; padding:8px; border:1px solid rgba(255,255,255,.06); border-radius:10px; background:#1d1e2d; color:var(--text); text-align:left; cursor:pointer; }
+    .concept-season-card:hover, .concept-season-card.is-selected { border-color:rgba(152,124,255,.65); background:rgba(152,124,255,.12); }
+    .concept-season-card img { width:64px; height:86px; border-radius:7px; object-fit:cover; background:#25263a; }
+    .concept-season-card .season-name { overflow:hidden; font-size:.8rem; font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
+    .concept-season-card .season-meta { margin-top:5px; color:#9a96ad; font-size:.68rem; line-height:1.4; }
+    #playlistPanel #seasonPicker { display:none; }
+    #seriesPanel.concept-up-next { box-sizing:border-box; height:166px; min-height:0; }
+    #seriesPanel .concept-up-next-header { display:none; }
+    #seriesPanel > #episodePicker, #seriesPanel .concept-episode-grid { height:138px; }
+    #seriesPanel .concept-episode-grid button { flex:0 0 245px; width:245px; height:138px; }
     #playerSeriesControls { display:flex; align-items:center; gap:6px; margin:0 4px; }
     #playerSeriesControls details { position:relative; }
     #playerSeriesControls .concept-picker { height:28px; box-sizing:border-box; padding:5px 9px; border:1px solid rgba(255,255,255,.28); background:transparent; color:#fff; font-size:.7rem; }
@@ -2308,7 +2324,7 @@
     .concept-season-card img { width:64px; height:86px; border-radius:7px; object-fit:cover; background:#25263a; }
     .concept-season-card .season-name { overflow:hidden; font-size:.8rem; font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
     .concept-season-card .season-meta { margin-top:5px; color:#9a96ad; font-size:.68rem; line-height:1.4; }
-    .concept-episode-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:0; scroll-snap-type:x proximity; scrollbar-width:none; scrollbar-color:transparent transparent; }
+    .concept-episode-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:0; scroll-snap-type:none; overscroll-behavior-x:contain; scrollbar-width:none; scrollbar-color:transparent transparent; }
     .concept-episode-grid::-webkit-scrollbar { width:0; height:0; }
     .concept-episode-grid button { position:relative; flex:0 0 187px; width:187px; height:104px; aspect-ratio:16/9; min-height:0; padding:0; overflow:hidden; border:2px solid transparent; border-radius:10px; background:#202537; color:#f2efff; text-align:left; scroll-snap-align:start; }
     .concept-episode-grid button:hover { border-color:rgba(176,150,255,.75); }
@@ -3727,14 +3743,14 @@
 
       <!-- Series ribbon -->
       <div id="seriesPanel" class="series-ribbon">
-        <div id="seriesTitle" class="series-ribbon-title">Breaking Bad</div>
-        <div id="seriesMeta" style="font-size:0.78rem;color:var(--muted);font-weight:500">example.com</div>
+        <div id="legacySeriesTitle" class="series-ribbon-title">Breaking Bad</div>
+        <div id="legacySeriesMeta" style="font-size:0.78rem;color:var(--muted);font-weight:500">example.com</div>
         <div style="height:20px;width:1px;background:var(--border);margin:0 4px"></div>
-        <details id="seasonPicker" style="position:relative">
+        <details id="legacySeasonPicker" style="position:relative">
           <summary style="list-style:none">
-            <button class="picker-pill" type="button"><span>Season</span> <span id="seasonPickerValue">3</span> <span class="picker-arrow">▾</span></button>
+            <button class="picker-pill" type="button"><span>Season</span> <span id="legacySeasonPickerValue">3</span> <span class="picker-arrow">▾</span></button>
           </summary>
-          <div id="seasonButtons" style="position:absolute;top:100%;left:0;z-index:30;background:rgba(10,14,28,0.98);border:1px solid var(--border-2);border-radius:var(--r);padding:8px;display:flex;flex-wrap:wrap;gap:6px;min-width:180px;box-shadow:0 12px 30px rgba(0,0,0,0.5)"></div>
+          <div id="legacySeasonButtons" style="position:absolute;top:100%;left:0;z-index:30;background:rgba(10,14,28,0.98);border:1px solid var(--border-2);border-radius:var(--r);padding:8px;display:flex;flex-wrap:wrap;gap:6px;min-width:180px;box-shadow:0 12px 30px rgba(0,0,0,0.5)"></div>
         </details>
         <details id="episodePicker" style="position:relative">
           <summary style="list-style:none">
@@ -3742,11 +3758,11 @@
           </summary>
           <div id="seriesEpisodes" style="position:absolute;top:100%;left:0;z-index:30;background:rgba(10,14,28,0.98);border:1px solid var(--border-2);border-radius:var(--r);padding:8px;display:flex;flex-wrap:wrap;gap:6px;min-width:200px;box-shadow:0 12px 30px rgba(0,0,0,0.5)"></div>
         </details>
-        <details id="translatorPicker" style="position:relative">
+        <details id="legacyTranslatorPicker" style="position:relative">
           <summary style="list-style:none">
-            <button class="picker-pill" type="button"><span>Voice</span> <span id="translatorPickerValue">EN Original</span> <span class="picker-arrow">▾</span></button>
+            <button class="picker-pill" type="button"><span>Voice</span> <span id="legacyTranslatorPickerValue">EN Original</span> <span class="picker-arrow">▾</span></button>
           </summary>
-          <div id="translatorButtons" style="position:absolute;top:100%;left:0;z-index:30;background:rgba(10,14,28,0.98);border:1px solid var(--border-2);border-radius:var(--r);padding:8px;display:flex;flex-wrap:wrap;gap:6px;min-width:200px;box-shadow:0 12px 30px rgba(0,0,0,0.5)"></div>
+          <div id="legacyTranslatorButtons" style="position:absolute;top:100%;left:0;z-index:30;background:rgba(10,14,28,0.98);border:1px solid var(--border-2);border-radius:var(--r);padding:8px;display:flex;flex-wrap:wrap;gap:6px;min-width:200px;box-shadow:0 12px 30px rgba(0,0,0,0.5)"></div>
         </details>
       </div>
 
@@ -4096,10 +4112,10 @@
         <button id="sidebarCopyCodeBtn" class="hidden" type="button"></button>
       </section>
       <section id="playlistPanel" class="concept-sidebar-panel">
-        <button class="concept-panel-header" type="button"><span class="concept-playlist-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><span id="seasonPanelTitle">Seasons</span><span>›</span></button>
-        <div class="concept-playlist-content"><div id="playlistList"></div><div id="demoPlaylistList" class="hidden"></div><button id="addToPlaylistButton" class="hidden" type="button">Add current</button><button id="suggestButton" class="hidden" type="button">Suggest</button></div>
+        <button class="concept-panel-header" type="button"><span class="concept-playlist-icon">▤</span><span id="seasonPanelTitle">Seasons</span><span>›</span></button>
+        <div class="concept-playlist-content"><details id="seasonPicker"><summary class="concept-picker"><span class="picker-icon" aria-hidden="true">▤</span><span id="seasonPickerValue">Season 1</span></summary><div id="seasonButtons" class="concept-picker-menu"></div></details><div id="playlistList"></div><div id="demoPlaylistList" class="hidden"></div><button id="addToPlaylistButton" class="hidden" type="button">Add current</button><button id="suggestButton" class="hidden" type="button">Suggest</button></div>
       </section>
-      <section id="historyPanel" class="concept-sidebar-panel">
+      <section id="historyPanel" class="concept-sidebar-panel is-collapsed">
         <button class="concept-panel-header" type="button"><span class="concept-playlist-icon">◷</span><span>History</span><span>›</span></button>
       </section>
       <span id="roomStatus" class="hidden">3 watching</span>
@@ -4116,13 +4132,12 @@
         <video id="player" class="video-surface" preload="auto" playsinline></video>
         <div class="player-media-overlay"><strong id="playerMediaTitle"></strong><span id="playerMediaTime">00:00 / 00:00</span></div>
         <div class="player-idle-state"><div class="player-idle-icon">▶</div><p>No media loaded — search above or paste a URL</p></div>
-        <div id="playerSeriesControls">
-          <details id="seasonPicker"><summary class="concept-picker"><span id="seasonPickerValue">Season 1</span></summary><div id="seasonButtons" class="concept-picker-menu"></div></details>
-          <details id="translatorPicker"><summary class="concept-picker"><span id="translatorPickerValue">English</span></summary><div id="translatorButtons" class="concept-picker-menu"></div></details>
-        </div>
+        <div id="playerSeriesControls"><button id="seriesAutoplayButton" type="button" class="concept-picker concept-autoplay-picker" aria-label="Toggle autoplay"></button></div>
         <div id="qualityIndicator" class="quality-indicator hidden"><span id="qiRequested"></span><span id="qiActive"></span></div>
         <div id="playerSettingsPanel" class="player-settings-panel">
           <div class="settings-section"><div class="settings-label">Quality</div><div id="settingsQualityRow" class="settings-row"></div></div>
+          <div class="settings-divider"></div>
+          <div class="settings-section"><div class="settings-label">Audio track</div><div id="translatorButtons" class="settings-row"></div></div>
           <div class="settings-divider"></div>
           <div class="settings-section"><div class="settings-label">Speed</div><div id="settingsSpeedRow" class="settings-row"></div></div>
           <div class="settings-divider"></div>
