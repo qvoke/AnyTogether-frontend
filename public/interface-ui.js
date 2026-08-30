@@ -2143,6 +2143,41 @@ function getTranslators() {
   return Array.isArray(getActiveSeriesContext()?.translators) ? getActiveSeriesContext().translators : [];
 }
 
+function selectTranslator(translatorId) {
+  const roomState = getActiveRoomState();
+  const translator = getTranslators().find((item) => Number(item.translatorId) === Number(translatorId));
+  if (!roomState || !translator) return;
+
+  roomState.ui.translatorId = translator.translatorId;
+  renderSeriesPanel();
+  const selectedEpisode = getSelectedEpisodeForActions();
+  if (!selectedEpisode) return;
+  if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
+    setPendingEpisodeSelection(roomState, selectedEpisode);
+    window.__sendMediaRequest({
+      requestedSeasonId: selectedEpisode.seasonId,
+      requestedEpisodeId: selectedEpisode.episodeId,
+      requestedTranslatorId: translator.translatorId,
+      requestedQualityLabel: roomState.ui.qualityLabel
+    });
+    appendPlaybackDebugEntry("Translation request sent to host", { translatorId: translator.translatorId });
+    return;
+  }
+  requestEpisodeResolution(selectedEpisode, {
+    translatorId: translator.translatorId,
+    qualityLabel: roomState.ui.qualityLabel,
+    pageUrl: selectedEpisode.pageUrl || null
+  });
+}
+
+window.__settingsGetAvailableTranslators = () => getTranslators().map((translator) => ({
+  translatorId: translator.translatorId,
+  title: translator.title
+}));
+
+window.__settingsGetActiveTranslatorId = () => getActiveUiState()?.translatorId ?? null;
+window.__settingsSelectTranslator = selectTranslator;
+
 function getAvailableQualities() {
   const qualities = Array.isArray(getActiveSeriesContext()?.availableQualities)
     ? getActiveSeriesContext().availableQualities
@@ -2469,27 +2504,7 @@ function renderSeriesPanel() {
     ui.translatorId,
     (translator) => translator.translatorId,
     (translator) => translator.title,
-    (translator) => {
-      roomState.ui.translatorId = translator.translatorId;
-      renderSeriesPanel();
-      const selectedEpisode = getSelectedEpisodeForActions();
-      if (!selectedEpisode) return;
-      if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
-        setPendingEpisodeSelection(roomState, selectedEpisode);
-        window.__sendMediaRequest({
-          requestedSeasonId: selectedEpisode.seasonId,
-          requestedEpisodeId: selectedEpisode.episodeId,
-          requestedTranslatorId: translator.translatorId,
-          requestedQualityLabel: roomState.ui.qualityLabel
-        });
-        appendPlaybackDebugEntry("Translation request sent to host", { translatorId: translator.translatorId });
-        return;
-      }
-      requestEpisodeResolution(selectedEpisode, {
-        translatorId: roomState.ui.translatorId,
-        qualityLabel: roomState.ui.qualityLabel
-      });
-    }
+    (translator) => selectTranslator(translator.translatorId)
   );
 
   // Quality picker
@@ -3044,6 +3059,13 @@ function renderChat() {
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
+function cleanTmdbDisplayTitle(value) {
+  return String(value || "")
+    .replace(/\s*\((?:19|20)\d{2}\)\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function renderPlaylist() {
   const roomState = getActiveRoomState();
   playlistList.textContent = "";
@@ -3053,7 +3075,7 @@ function renderPlaylist() {
   const seasonPanelTitle = document.getElementById("seasonPanelTitle");
   if (seasons.length > 0) {
     if (seasonPanelTitle) {
-      seasonPanelTitle.textContent = roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia) || "Seasons";
+      seasonPanelTitle.textContent = cleanTmdbDisplayTitle(roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia)) || "Seasons";
     }
     const selectedSeasonId = Number(roomState.ui?.seasonId);
     seasons.forEach((season) => {
