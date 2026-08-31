@@ -2238,7 +2238,8 @@ window.__settingsSetQualityLabel = function(label) {
   if (selectedEpisode) {
     requestEpisodeResolution(selectedEpisode, {
       translatorId: roomState.ui.translatorId,
-      qualityLabel: label
+      qualityLabel: label,
+      pageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null
     });
   }
 };
@@ -4422,7 +4423,7 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
   const roomId = state.activeRoomId;
   const roomState = roomId ? getRoomState(roomId) : null;
   const seriesContext = roomState?.currentMedia?.seriesContext || null;
-  const pageUrl = pickResolverPageUrl(
+  const pageUrl = overrides.pageUrl || targetEpisode.pageUrl || pickResolverPageUrl(
     roomState?.currentMedia?.pageUrl,
     roomState?.currentMedia?.sourcePageUrl,
     seriesContext?.resolver?.pageUrl,
