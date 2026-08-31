@@ -4998,7 +4998,7 @@ function renderPlayerSettingsMenu(view = "main") {
     const items = [
       ["speed", "⏱", "Speed", `${document.querySelector("[data-current-room-shell] #player")?.playbackRate || 1}x`],
       ["quality", "🎬", "Quality", window.__settingsGetActiveQualityLabel?.() || ""],
-      ["audio", "♫", "Audio track", ""],
+      ["audio", "♫", "Audio track", getSelectedTranslatorTitle() || "Auto"],
       ["pip", "🗖", "Picture-in-Picture", document.pictureInPictureElement ? "On" : "Off"]
     ];
     items.forEach(([type, icon, label, value]) => {
@@ -5026,7 +5026,7 @@ function renderPlayerSettingsMenu(view = "main") {
       ? settingsSpeeds.map((speed) => ({ label: speed === 1 ? "Normal" : `${speed}x`, value: speed }))
       : view === "quality"
         ? (window.__settingsGetAvailableQualities?.() || []).map((quality) => ({ label: quality.label, value: quality.label }))
-        : (window.__settingsGetAvailableTranslators?.() || []).map((translator) => ({ label: translator.title, value: translator.translatorId }));
+        : getTranslators().map((translator) => ({ label: translator.title, value: translator.translatorId }));
     values.forEach(({ label, value }) => {
       const option = document.createElement("div");
       option.className = "settings-nav-row settings-sub-option";
