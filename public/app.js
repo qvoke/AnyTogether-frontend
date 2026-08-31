@@ -711,8 +711,134 @@ function requestAutoplay() {
 }
 
 function sendMediaRequest(params) {
-  window.dispatchEvent(new CustomEvent("anytogether:outbound-media-request", { detail: params || {} }));
+  window.dispatchEvent(new CustomEvent("anytogether:outbound-media-request", {
+    detail: {
+      ...(params || {}),
+      requestedSourceRefresh: true,
+      sourceRefreshReason: params?.sourceRefreshReason || "player-settings"
+    }
+  }));
 }
+
+const settingsSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+let settingsOpen = false;
+
+function getSettingsPanel() {
+  return document.querySelector("[data-current-room-shell] #playerSettingsPanel");
+}
+
+function clearSettingsMenu() {
+  getSettingsPanel()?.querySelectorAll(".settings-dynamic-menu").forEach((menu) => menu.remove());
+}
+
+function closeSettingsPanel() {
+  settingsOpen = false;
+  getSettingsPanel()?.classList.remove("is-open");
+  clearSettingsMenu();
+}
+
+function createSettingsRow(label, value, action, icon = "") {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "settings-nav-row";
+  row.innerHTML = `<span class="settings-nav-icon">${icon}</span><span class="settings-nav-label">${label}</span><span class="settings-nav-value">${value || ""}</span>`;
+  row.addEventListener("click", (event) => {
+    event.stopPropagation();
+    action();
+  });
+  return row;
+}
+
+function renderSettingsMenu(view = "main") {
+  const panel = getSettingsPanel();
+  if (!panel) return;
+
+  clearSettingsMenu();
+  panel.querySelectorAll(".settings-section, .settings-divider").forEach((element) => {
+    element.style.display = "none";
+  });
+
+  const menu = document.createElement("div");
+  menu.className = "settings-dynamic-menu";
+  if (view === "main") {
+    const speed = elements.player?.playbackRate || 1;
+    const activeTranslatorId = Number(window.__settingsGetActiveTranslatorId?.());
+    const activeTranslator = (window.__settingsGetAvailableTranslators?.() || [])
+      .find((translator) => Number(translator.translatorId) === activeTranslatorId);
+    menu.append(
+      createSettingsRow("Speed", speed === 1 ? "Normal" : `${speed}x`, () => renderSettingsMenu("speed"), "⏱"),
+      createSettingsRow("Quality", window.__settingsGetActiveQualityLabel?.() || "", () => renderSettingsMenu("quality"), "🎬"),
+      createSettingsRow("Audio track", activeTranslator?.title || "Auto", () => renderSettingsMenu("audio"), "♫"),
+      createSettingsRow("Picture-in-Picture", document.pictureInPictureElement ? "On" : "Off", async () => {
+        try {
+          if (document.pictureInPictureElement) {
+            await document.exitPictureInPicture();
+          } else {
+            await elements.player?.requestPictureInPicture?.();
+          }
+        } catch {}
+        renderSettingsMenu();
+      }, "🗖")
+    );
+  } else {
+    const back = createSettingsRow("Back", "", () => renderSettingsMenu(), "❮");
+    menu.appendChild(back);
+
+    const currentSpeed = elements.player?.playbackRate || 1;
+    const activeQuality = window.__settingsGetActiveQualityLabel?.();
+    const activeTranslatorId = Number(window.__settingsGetActiveTranslatorId?.());
+    const options = view === "speed"
+      ? settingsSpeeds.map((speed) => ({ label: speed === 1 ? "Normal" : `${speed}x`, value: speed, active: Math.abs(speed - currentSpeed) < 0.01 }))
+      : view === "quality"
+        ? (window.__settingsGetAvailableQualities?.() || []).map((quality) => ({ label: quality.label, value: quality.label, active: quality.label === activeQuality }))
+        : (window.__settingsGetAvailableTranslators?.() || []).map((translator) => ({
+          label: translator.title,
+          value: Number(translator.translatorId),
+          active: Number(translator.translatorId) === activeTranslatorId
+        }));
+
+    if (options.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "settings-sub-empty";
+      empty.textContent = view === "audio" ? "No audio tracks available" : "No options available";
+      menu.appendChild(empty);
+    }
+
+    options.forEach((option) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `settings-nav-row settings-sub-option${option.active ? " is-active" : ""}`;
+      button.innerHTML = `<span class="settings-nav-label">${option.label}</span>`;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (view === "speed" && elements.player) elements.player.playbackRate = Number(option.value);
+        if (view === "quality") window.__settingsSetQualityLabel?.(String(option.value));
+        if (view === "audio") window.__settingsSelectTranslator?.(Number(option.value));
+        closeSettingsPanel();
+      });
+      menu.appendChild(button);
+    });
+  }
+  panel.appendChild(menu);
+}
+
+function toggleSettingsPanel() {
+  settingsOpen = !settingsOpen;
+  if (!settingsOpen) {
+    closeSettingsPanel();
+    return;
+  }
+  getSettingsPanel()?.classList.add("is-open");
+  renderSettingsMenu();
+}
+
+window.toggleSettingsPanel = toggleSettingsPanel;
+
+document.addEventListener("click", (event) => {
+  if (settingsOpen && !event.target.closest(".player-settings-panel") && !event.target.closest(".settings-btn")) {
+    closeSettingsPanel();
+  }
+});
 
 window.anyTogetherSyncBridge = {
   connectRoom(roomId) {

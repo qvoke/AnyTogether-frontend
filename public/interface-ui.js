@@ -243,6 +243,7 @@ let pendingMediaSelection = null;
 let _lastLoadedMediaKey = "";
 let _lastLoadBlockedUntil = 0;
 let _lastLoadHadContext = false;
+let pendingMediaSourceRefresh = null;
 let syncMediaBlockUntil = 0;
 let lastSyncMediaKey = null;
 let _searchPopupWindow = null;
@@ -1278,6 +1279,31 @@ function hasSeriesContextUpgrade(incomingContext, currentContext) {
   return Boolean(incomingContext.resolver && !currentContext.resolver);
 }
 
+function hasMediaSourceChange(payload, currentMedia) {
+  const incomingContext = payload?.seriesContext;
+  const currentContext = currentMedia?.seriesContext;
+  if (!incomingContext || !currentContext) return false;
+
+  if (
+    incomingContext.selectedTranslatorId != null &&
+    Number(incomingContext.selectedTranslatorId) !== Number(currentContext.selectedTranslatorId)
+  ) {
+    return true;
+  }
+
+  if (
+    incomingContext.selectedQualityLabel &&
+    incomingContext.selectedQualityLabel !== currentContext.selectedQualityLabel
+  ) {
+    return true;
+  }
+
+  return Boolean(
+    payload.masterPlaylistUrl &&
+    payload.masterPlaylistUrl !== currentMedia?.masterPlaylistUrl
+  );
+}
+
 function isSameMediaSelection(incomingContext, currentContext) {
   if (!hasNavigableSeriesContext(incomingContext) || !hasNavigableSeriesContext(currentContext)) return false;
 
@@ -2157,6 +2183,7 @@ function selectTranslator(translatorId) {
     window.__sendMediaRequest({
       requestedSeasonId: selectedEpisode.seasonId,
       requestedEpisodeId: selectedEpisode.episodeId,
+      requestedPageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
       requestedTranslatorId: translator.translatorId,
       requestedQualityLabel: roomState.ui.qualityLabel
     });
@@ -2236,6 +2263,18 @@ window.__settingsSetQualityLabel = function(label) {
   // Trigger resolution
   const selectedEpisode = getSelectedEpisodeForActions();
   if (selectedEpisode) {
+    if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
+      setPendingEpisodeSelection(roomState, selectedEpisode);
+      window.__sendMediaRequest({
+        requestedSeasonId: selectedEpisode.seasonId,
+        requestedEpisodeId: selectedEpisode.episodeId,
+        requestedPageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
+        requestedTranslatorId: roomState.ui.translatorId,
+        requestedQualityLabel: label
+      });
+      appendPlaybackDebugEntry("Quality request sent to host", { qualityLabel: label });
+      return;
+    }
     requestEpisodeResolution(selectedEpisode, {
       translatorId: roomState.ui.translatorId,
       qualityLabel: label,
@@ -2546,7 +2585,9 @@ function renderSeriesPanel() {
       }
       requestEpisodeResolution(selectedEpisode, {
         translatorId: roomState.ui.translatorId,
-        qualityLabel: roomState.ui.qualityLabel
+        qualityLabel: roomState.ui.qualityLabel,
+        pageUrl: detail.requestedPageUrl || selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
+        sourceRefreshReason: detail.sourceRefreshReason || "remote-player-settings"
       });
     }
       );
@@ -4440,6 +4481,10 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
   setPendingEpisodeSelection(roomState, targetEpisode);
   _lastLoadedMediaKey = "";
   _lastLoadBlockedUntil = 0;
+  pendingMediaSourceRefresh = {
+    requestedAt: Date.now(),
+    reason: overrides.sourceRefreshReason || "episode-resolution"
+  };
 
   const payload = {
     pageUrl,
@@ -4971,108 +5016,6 @@ function updateRoomCodeInputs() {
   }
 }
 
-const settingsSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
-let settingsOpen = false;
-
-function getPlayerSettingsPanel() {
-  return document.querySelector("[data-current-room-shell] .concept-player #playerSettingsPanel");
-}
-
-function clearPlayerSettingsMenu() {
-  getPlayerSettingsPanel()?.querySelectorAll(".settings-dynamic-menu").forEach((menu) => menu.remove());
-}
-
-function closePlayerSettings() {
-  settingsOpen = false;
-  getPlayerSettingsPanel()?.classList.remove("is-open");
-  clearPlayerSettingsMenu();
-}
-
-function renderPlayerSettingsMenu(view = "main") {
-  const panel = getPlayerSettingsPanel();
-  if (!panel) return;
-  clearPlayerSettingsMenu();
-  panel.querySelectorAll(".settings-section, .settings-divider").forEach((element) => { element.style.display = "none"; });
-
-  const menu = document.createElement("div");
-  menu.className = "settings-dynamic-menu";
-  if (view === "main") {
-    const items = [
-      ["speed", "⏱", "Speed", `${document.querySelector("[data-current-room-shell] #player")?.playbackRate || 1}x`],
-      ["quality", "🎬", "Quality", window.__settingsGetActiveQualityLabel?.() || ""],
-      ["audio", "♫", "Audio track", getSelectedTranslatorTitle() || "Auto"],
-      ["pip", "🗖", "Picture-in-Picture", document.pictureInPictureElement ? "On" : "Off"]
-    ];
-    items.forEach(([type, icon, label, value]) => {
-      const row = document.createElement("div");
-      row.className = "settings-nav-row";
-      row.innerHTML = `<span class="settings-nav-icon">${icon}</span><span class="settings-nav-label">${label}</span><span class="settings-nav-value">${value === "1x" ? "Normal" : value}</span>`;
-      row.addEventListener("click", (event) => {
-        event.stopPropagation();
-        if (type === "pip") {
-          const player = document.querySelector("[data-current-room-shell] #player");
-          (document.pictureInPictureElement ? document.exitPictureInPicture() : player?.requestPictureInPicture?.())?.catch(() => {});
-          window.setTimeout(() => renderPlayerSettingsMenu(), 250);
-        } else {
-          renderPlayerSettingsMenu(type);
-        }
-      });
-      menu.appendChild(row);
-    });
-  } else {
-    const back = document.createElement("div");
-    back.className = "settings-nav-row";
-    back.innerHTML = '<span class="settings-nav-back-icon">❮</span><span class="settings-nav-label">Back</span>';
-    back.addEventListener("click", (event) => {
-      event.stopPropagation();
-      renderPlayerSettingsMenu();
-    });
-    menu.appendChild(back);
-    const activeQuality = window.__settingsGetActiveQualityLabel?.();
-    const activeTranslatorId = Number(window.__settingsGetActiveTranslatorId?.());
-    const currentSpeed = document.querySelector("[data-current-room-shell] #player")?.playbackRate || 1;
-    const values = view === "speed"
-      ? settingsSpeeds.map((speed) => ({ label: speed === 1 ? "Normal" : `${speed}x`, value: speed }))
-      : view === "quality"
-        ? (window.__settingsGetAvailableQualities?.() || []).map((quality) => ({ label: quality.label, value: quality.label }))
-        : getTranslators().map((translator) => ({ label: translator.title, value: translator.translatorId }));
-    values.forEach(({ label, value }) => {
-      const option = document.createElement("div");
-      const isActive = view === "speed"
-        ? Math.abs(Number(value) - currentSpeed) < 0.01
-        : view === "quality"
-          ? value === activeQuality
-          : Number(value) === activeTranslatorId;
-      option.className = `settings-nav-row settings-sub-option${isActive ? " is-active" : ""}`;
-      option.innerHTML = `<span class="settings-nav-label">${label}</span>`;
-      option.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const player = document.querySelector("[data-current-room-shell] #player");
-        if (view === "speed") player.playbackRate = value;
-        if (view === "quality") window.__settingsSetQualityLabel?.(value);
-        if (view === "audio") selectTranslator(Number(value));
-        closePlayerSettings();
-      });
-      menu.appendChild(option);
-    });
-  }
-  panel.appendChild(menu);
-}
-
-function toggleSettingsPanel() {
-  const panel = getPlayerSettingsPanel();
-  if (!panel) return;
-  settingsOpen = !settingsOpen;
-  if (settingsOpen) {
-    panel.classList.add("is-open");
-    renderPlayerSettingsMenu();
-  } else {
-    closePlayerSettings();
-  }
-}
-
-window.toggleSettingsPanel = toggleSettingsPanel;
-
 function handleSeriesAutoplayEnded() {
   const roomState = getActiveRoomState();
   if (!roomState?.ui?.autoplayEnabled || !canCurrentUserManageContent(roomState)) return;
@@ -5106,9 +5049,6 @@ function bindUi() {
     renderSeriesPanel();
   });
   document.querySelector("[data-current-room-shell] #player")?.addEventListener("ended", handleSeriesAutoplayEnded);
-  document.addEventListener("click", (event) => {
-    if (settingsOpen && !event.target.closest(".player-settings-panel") && !event.target.closest(".settings-btn")) closePlayerSettings();
-  });
   seriesEpisodesEl?.addEventListener("wheel", handleSeriesEpisodesWheel, { passive: false });
   seriesEpisodesEl?.addEventListener("scroll", updateSeriesEpisodeOverflow, { passive: true });
   window.addEventListener("resize", updateSeriesEpisodeOverflow);
@@ -5642,6 +5582,8 @@ async function start() {
       const hasSeriesContext = hasNavigableSeriesContext(payload.seriesContext);
       const currentSeriesContext = roomState.currentMedia?.seriesContext || null;
       const contextWasExpanded = hasSeriesContextUpgrade(payload.seriesContext, currentSeriesContext);
+      const sourceRefreshPending = pendingMediaSourceRefresh && Date.now() - pendingMediaSourceRefresh.requestedAt < 15000;
+      const sourceChanged = sourceRefreshPending || hasMediaSourceChange(payload, roomState.currentMedia);
       const video = document.querySelector('[data-current-room-shell] #player');
       if (
         video &&
@@ -5649,7 +5591,8 @@ async function start() {
         video.currentTime > 1 &&
         !video.paused &&
         mediaUrl === _lastLoadedMediaKey &&
-        !contextWasExpanded
+        !contextWasExpanded &&
+        !sourceChanged
       ) {
         appendPlaybackDebugEntry("Ignoring same URL already playing", { url: mediaUrl.substring(0, 80) });
         return;
@@ -5691,7 +5634,8 @@ async function start() {
         mediaUrl !== _lastLoadedMediaKey &&
         _lastLoadHadContext &&
         isSameMediaSelection(payload.seriesContext, currentSeriesContext) &&
-        !contextWasExpanded
+        !contextWasExpanded &&
+        !sourceChanged
       ) {
         appendPlaybackDebugEntry("Ignoring alternate URL for current media selection", {
           url: mediaUrl.substring(0, 80)
@@ -5700,17 +5644,17 @@ async function start() {
       }
 
       if (mediaUrl === _lastLoadedMediaKey) {
-        if (_lastLoadHadContext && !contextWasExpanded) {
+        if (_lastLoadHadContext && !contextWasExpanded && !sourceChanged) {
           appendPlaybackDebugEntry("Ignoring duplicate media URL (already loaded with context)", { url: mediaUrl.substring(0, 80) });
           return;
         }
-        if (hasSeriesContext || contextWasExpanded) {
+        if (hasSeriesContext || contextWasExpanded || sourceChanged) {
           appendPlaybackDebugEntry("Replacing URL with series context", { url: mediaUrl.substring(0, 80) });
           _lastLoadBlockedUntil = 0;
         }
       }
 
-      if (contextWasExpanded) {
+      if (contextWasExpanded || sourceChanged) {
         _lastLoadBlockedUntil = 0;
       }
 
@@ -5744,6 +5688,7 @@ async function start() {
       });
 
       updateRoomFromMediaPayload(effectiveRoomId, payload, true);
+      if (sourceRefreshPending) pendingMediaSourceRefresh = null;
 
       if (pendingMediaSelection) {
         const selection = pendingMediaSelection;
@@ -5869,7 +5814,8 @@ async function start() {
     if (selectedEpisode) {
       requestEpisodeResolution(selectedEpisode, {
         translatorId: roomState.ui.translatorId,
-        qualityLabel: roomState.ui.qualityLabel
+        qualityLabel: roomState.ui.qualityLabel,
+        pageUrl: detail.requestedPageUrl || selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null
       });
     }
   });
@@ -5884,6 +5830,9 @@ async function start() {
       roomId: roomState.code,
       requestedSeasonId: detail.requestedSeasonId || null,
       requestedEpisodeId: detail.requestedEpisodeId || null,
+      requestedPageUrl: detail.requestedPageUrl || null,
+      requestedSourceRefresh: detail.requestedSourceRefresh === true,
+      sourceRefreshReason: detail.sourceRefreshReason || null,
       requestedQualityLabel: detail.requestedQualityLabel || null,
       requestedTranslatorId: detail.requestedTranslatorId || null
     });
