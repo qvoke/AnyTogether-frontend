@@ -2434,6 +2434,13 @@ function renderSeriesPanel() {
   seriesPanel.classList.toggle("has-series-banner", Boolean(seriesBanner));
   seriesTitleEl.textContent = title;
   seriesMetaEl.textContent = displayYear ? `(${displayYear})` : "";
+  const autoplayButton = document.getElementById("seriesAutoplayButton");
+  if (autoplayButton) {
+    const enabled = roomState.ui?.autoplayEnabled === true;
+    autoplayButton.classList.toggle("is-active", enabled);
+    autoplayButton.setAttribute("aria-pressed", String(enabled));
+    autoplayButton.title = enabled ? "Autoplay enabled" : "Autoplay disabled";
+  }
   if (seasonPickerValue) seasonPickerValue.textContent = selectedSeasonTitle;
   if (episodePickerValue) episodePickerValue.textContent = selectedEpisodeTitle;
   if (translatorPickerValue) translatorPickerValue.textContent = selectedTranslatorTitle;
@@ -3064,6 +3071,18 @@ function cleanTmdbDisplayTitle(value) {
     .replace(/\s*\((?:19|20)\d{2}\)\s*$/, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function attachPlayerSeriesControls() {
+  const controls = document.getElementById("playerSeriesControls");
+  const playerShell = document.querySelector("[data-current-room-shell] .concept-player");
+  const buttonPanel = playerShell?.querySelector(".custom-player-controls .controls-right");
+  if (!controls || !buttonPanel) return false;
+  if (controls.parentElement !== buttonPanel || buttonPanel.firstElementChild !== controls) {
+    buttonPanel.prepend(controls);
+  }
+  controls.classList.add("is-player-attached");
+  return true;
 }
 
 function renderPlaylist() {
@@ -4293,6 +4312,18 @@ async function enrichSeriesEpisodesFromTmdb(roomState, title, language) {
     if (seasonsResponse.ok) {
       const result = await seasonsResponse.json();
       const byId = new Map((result.seasons || []).map((season) => [Number(season.seasonId), season]));
+      for (const tmdbSeason of byId.values()) {
+        if (Number(tmdbSeason.seasonId) < 0 || seasons.some((season) => Number(season.seasonId) === Number(tmdbSeason.seasonId))) continue;
+        seasons.push({
+          seasonId: tmdbSeason.seasonId,
+          title: tmdbSeason.title,
+          tmdbTitle: tmdbSeason.title,
+          airDate: tmdbSeason.airDate || null,
+          poster: tmdbSeason.poster || null,
+          tmdbEpisodeCount: tmdbSeason.episodeCount || null,
+          episodes: []
+        });
+      }
       for (const season of seasons) {
         const tmdbSeason = byId.get(Number(season.seasonId));
         if (!tmdbSeason) continue;
@@ -4302,6 +4333,12 @@ async function enrichSeriesEpisodesFromTmdb(roomState, title, language) {
         season.poster = tmdbSeason.poster || season.poster || null;
         season.tmdbEpisodeCount = tmdbSeason.episodeCount || season.tmdbEpisodeCount || null;
       }
+      const tmdbSeasonOrder = new Map((result.seasons || []).map((season, index) => [Number(season.seasonId), index]));
+      seasons.sort((left, right) => {
+        const leftOrder = tmdbSeasonOrder.get(Number(left.seasonId));
+        const rightOrder = tmdbSeasonOrder.get(Number(right.seasonId));
+        return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER);
+      });
     }
   } catch { return; }
   for (const season of seasons) {
@@ -4932,7 +4969,131 @@ function updateRoomCodeInputs() {
   }
 }
 
+const settingsSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+let settingsOpen = false;
+
+function getPlayerSettingsPanel() {
+  return document.querySelector("[data-current-room-shell] .concept-player #playerSettingsPanel");
+}
+
+function clearPlayerSettingsMenu() {
+  getPlayerSettingsPanel()?.querySelectorAll(".settings-dynamic-menu").forEach((menu) => menu.remove());
+}
+
+function closePlayerSettings() {
+  settingsOpen = false;
+  getPlayerSettingsPanel()?.classList.remove("is-open");
+  clearPlayerSettingsMenu();
+}
+
+function renderPlayerSettingsMenu(view = "main") {
+  const panel = getPlayerSettingsPanel();
+  if (!panel) return;
+  clearPlayerSettingsMenu();
+  panel.querySelectorAll(".settings-section, .settings-divider").forEach((element) => { element.style.display = "none"; });
+
+  const menu = document.createElement("div");
+  menu.className = "settings-dynamic-menu";
+  if (view === "main") {
+    const items = [
+      ["speed", "⏱", "Speed", `${document.querySelector("[data-current-room-shell] #player")?.playbackRate || 1}x`],
+      ["quality", "🎬", "Quality", window.__settingsGetActiveQualityLabel?.() || ""],
+      ["audio", "♫", "Audio track", ""],
+      ["pip", "🗖", "Picture-in-Picture", document.pictureInPictureElement ? "On" : "Off"]
+    ];
+    items.forEach(([type, icon, label, value]) => {
+      const row = document.createElement("div");
+      row.className = "settings-nav-row";
+      row.innerHTML = `<span class="settings-nav-icon">${icon}</span><span class="settings-nav-label">${label}</span><span class="settings-nav-value">${value === "1x" ? "Normal" : value}</span>`;
+      row.addEventListener("click", () => {
+        if (type === "pip") {
+          const player = document.querySelector("[data-current-room-shell] #player");
+          (document.pictureInPictureElement ? document.exitPictureInPicture() : player?.requestPictureInPicture?.())?.catch(() => {});
+          window.setTimeout(() => renderPlayerSettingsMenu(), 250);
+        } else {
+          renderPlayerSettingsMenu(type);
+        }
+      });
+      menu.appendChild(row);
+    });
+  } else {
+    const back = document.createElement("div");
+    back.className = "settings-nav-row";
+    back.innerHTML = '<span class="settings-nav-back-icon">❮</span><span class="settings-nav-label">Back</span>';
+    back.addEventListener("click", () => renderPlayerSettingsMenu());
+    menu.appendChild(back);
+    const values = view === "speed"
+      ? settingsSpeeds.map((speed) => ({ label: speed === 1 ? "Normal" : `${speed}x`, value: speed }))
+      : view === "quality"
+        ? (window.__settingsGetAvailableQualities?.() || []).map((quality) => ({ label: quality.label, value: quality.label }))
+        : (window.__settingsGetAvailableTranslators?.() || []).map((translator) => ({ label: translator.title, value: translator.translatorId }));
+    values.forEach(({ label, value }) => {
+      const option = document.createElement("div");
+      option.className = "settings-nav-row settings-sub-option";
+      option.innerHTML = `<span class="settings-nav-label">${label}</span>`;
+      option.addEventListener("click", () => {
+        const player = document.querySelector("[data-current-room-shell] #player");
+        if (view === "speed") player.playbackRate = value;
+        if (view === "quality") window.__settingsSetQualityLabel?.(value);
+        if (view === "audio") window.__settingsSelectTranslator?.(Number(value));
+        renderPlayerSettingsMenu();
+      });
+      menu.appendChild(option);
+    });
+  }
+  panel.appendChild(menu);
+}
+
+function toggleSettingsPanel() {
+  const panel = getPlayerSettingsPanel();
+  if (!panel) return;
+  settingsOpen = !settingsOpen;
+  if (settingsOpen) {
+    panel.classList.add("is-open");
+    renderPlayerSettingsMenu();
+  } else {
+    closePlayerSettings();
+  }
+}
+
+window.toggleSettingsPanel = toggleSettingsPanel;
+
+function handleSeriesAutoplayEnded() {
+  const roomState = getActiveRoomState();
+  if (!roomState?.ui?.autoplayEnabled || !canCurrentUserManageContent(roomState)) return;
+  const seriesContext = roomState.currentMedia?.seriesContext;
+  const episodes = getEpisodesForSeason(getActiveSeason(), seriesContext);
+  const currentIndex = episodes.findIndex((episode) => String(episode.episodeId) === String(roomState.ui.episodeId));
+  const nextEpisode = currentIndex >= 0 ? episodes[currentIndex + 1] : episodes[0];
+  if (!nextEpisode) return;
+  roomState.ui.seasonId = nextEpisode.seasonId || roomState.ui.seasonId;
+  roomState.ui.episodeId = nextEpisode.episodeId;
+  requestActiveRoomAutoplay(roomState.code);
+  renderSeriesPanel();
+  requestEpisodeResolution(nextEpisode, {
+    translatorId: roomState.ui.translatorId,
+    qualityLabel: roomState.ui.qualityLabel
+  });
+}
+
 function bindUi() {
+  const playerShell = document.querySelector("[data-current-room-shell] .concept-player");
+  if (playerShell) {
+    const observer = new MutationObserver(attachPlayerSeriesControls);
+    observer.observe(playerShell, { childList: true, subtree: true });
+    attachPlayerSeriesControls();
+  }
+  document.getElementById("seriesAutoplayButton")?.addEventListener("click", () => {
+    const roomState = getActiveRoomState();
+    if (!roomState) return;
+    roomState.ui = roomState.ui || createDefaultUi(roomState.currentMedia?.seriesContext || null);
+    roomState.ui.autoplayEnabled = !roomState.ui.autoplayEnabled;
+    renderSeriesPanel();
+  });
+  document.querySelector("[data-current-room-shell] #player")?.addEventListener("ended", handleSeriesAutoplayEnded);
+  document.addEventListener("click", (event) => {
+    if (settingsOpen && !event.target.closest(".player-settings-panel") && !event.target.closest(".settings-btn")) closePlayerSettings();
+  });
   seriesEpisodesEl?.addEventListener("wheel", handleSeriesEpisodesWheel, { passive: false });
   seriesEpisodesEl?.addEventListener("scroll", updateSeriesEpisodeOverflow, { passive: true });
   window.addEventListener("resize", updateSeriesEpisodeOverflow);

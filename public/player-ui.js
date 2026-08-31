@@ -3,7 +3,7 @@
  */
 
 // Player elements
-const video = document.getElementById('player');
+const video = document.querySelector('[data-current-room-shell] #player') || document.getElementById('player');
 const shell = video?.closest('.player-shell') || video?.parentElement;
 
 const UI = {
@@ -23,7 +23,7 @@ const UI = {
   fullscreenBtn: null,
   centerSpinner: null,
   centerOverlay: null,
-  settingsPanel: document.getElementById('playerSettingsPanel'),
+  settingsPanel: shell?.querySelector('#playerSettingsPanel') || document.getElementById('playerSettingsPanel'),
   qualityIndicator: document.getElementById('qualityIndicator'),
   qiRequested: document.getElementById('qiRequested'),
   qiActive: document.getElementById('qiActive')
