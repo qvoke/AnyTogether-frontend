@@ -5005,7 +5005,8 @@ function renderPlayerSettingsMenu(view = "main") {
       const row = document.createElement("div");
       row.className = "settings-nav-row";
       row.innerHTML = `<span class="settings-nav-icon">${icon}</span><span class="settings-nav-label">${label}</span><span class="settings-nav-value">${value === "1x" ? "Normal" : value}</span>`;
-      row.addEventListener("click", () => {
+      row.addEventListener("click", (event) => {
+        event.stopPropagation();
         if (type === "pip") {
           const player = document.querySelector("[data-current-room-shell] #player");
           (document.pictureInPictureElement ? document.exitPictureInPicture() : player?.requestPictureInPicture?.())?.catch(() => {});
@@ -5020,7 +5021,10 @@ function renderPlayerSettingsMenu(view = "main") {
     const back = document.createElement("div");
     back.className = "settings-nav-row";
     back.innerHTML = '<span class="settings-nav-back-icon">❮</span><span class="settings-nav-label">Back</span>';
-    back.addEventListener("click", () => renderPlayerSettingsMenu());
+    back.addEventListener("click", (event) => {
+      event.stopPropagation();
+      renderPlayerSettingsMenu();
+    });
     menu.appendChild(back);
     const values = view === "speed"
       ? settingsSpeeds.map((speed) => ({ label: speed === 1 ? "Normal" : `${speed}x`, value: speed }))
@@ -5031,7 +5035,8 @@ function renderPlayerSettingsMenu(view = "main") {
       const option = document.createElement("div");
       option.className = "settings-nav-row settings-sub-option";
       option.innerHTML = `<span class="settings-nav-label">${label}</span>`;
-      option.addEventListener("click", () => {
+      option.addEventListener("click", (event) => {
+        event.stopPropagation();
         const player = document.querySelector("[data-current-room-shell] #player");
         if (view === "speed") player.playbackRate = value;
         if (view === "quality") window.__settingsSetQualityLabel?.(value);
