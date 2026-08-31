@@ -4293,7 +4293,6 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast, forceReloa
 
   if (state.activeRoomId === normalized && shouldReloadPlayer) {
     refreshActiveRoom();
-    syncActiveRoomMedia(true);
   }
 }
 
