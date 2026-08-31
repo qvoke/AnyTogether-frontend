@@ -2214,7 +2214,7 @@ window.__settingsSetQualityLabel = function(label) {
   }
 
   // Save the playback position before the video is reloaded.
-  const video = document.getElementById('player');
+  const video = document.querySelector('[data-current-room-shell] #player');
   if (video && Number.isFinite(video.currentTime) && video.currentTime > 0) {
     window._qualityChangePendingTime = video.currentTime;
     appendPlaybackDebugEntry("Quality save position", { time: video.currentTime.toFixed(2) });
@@ -5026,6 +5026,9 @@ function renderPlayerSettingsMenu(view = "main") {
       renderPlayerSettingsMenu();
     });
     menu.appendChild(back);
+    const activeQuality = window.__settingsGetActiveQualityLabel?.();
+    const activeTranslatorId = Number(window.__settingsGetActiveTranslatorId?.());
+    const currentSpeed = document.querySelector("[data-current-room-shell] #player")?.playbackRate || 1;
     const values = view === "speed"
       ? settingsSpeeds.map((speed) => ({ label: speed === 1 ? "Normal" : `${speed}x`, value: speed }))
       : view === "quality"
@@ -5033,15 +5036,20 @@ function renderPlayerSettingsMenu(view = "main") {
         : getTranslators().map((translator) => ({ label: translator.title, value: translator.translatorId }));
     values.forEach(({ label, value }) => {
       const option = document.createElement("div");
-      option.className = "settings-nav-row settings-sub-option";
+      const isActive = view === "speed"
+        ? Math.abs(Number(value) - currentSpeed) < 0.01
+        : view === "quality"
+          ? value === activeQuality
+          : Number(value) === activeTranslatorId;
+      option.className = `settings-nav-row settings-sub-option${isActive ? " is-active" : ""}`;
       option.innerHTML = `<span class="settings-nav-label">${label}</span>`;
       option.addEventListener("click", (event) => {
         event.stopPropagation();
         const player = document.querySelector("[data-current-room-shell] #player");
         if (view === "speed") player.playbackRate = value;
         if (view === "quality") window.__settingsSetQualityLabel?.(value);
-        if (view === "audio") window.__settingsSelectTranslator?.(Number(value));
-        renderPlayerSettingsMenu();
+        if (view === "audio") selectTranslator(Number(value));
+        closePlayerSettings();
       });
       menu.appendChild(option);
     });
@@ -5632,7 +5640,7 @@ async function start() {
       const hasSeriesContext = hasNavigableSeriesContext(payload.seriesContext);
       const currentSeriesContext = roomState.currentMedia?.seriesContext || null;
       const contextWasExpanded = hasSeriesContextUpgrade(payload.seriesContext, currentSeriesContext);
-      const video = document.getElementById('player');
+      const video = document.querySelector('[data-current-room-shell] #player');
       if (
         video &&
         Number.isFinite(video.currentTime) &&
