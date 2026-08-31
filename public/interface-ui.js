@@ -4186,7 +4186,7 @@ function sendJoinMessage(roomId) {
   return true;
 }
 
-function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
+function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast, forceReload = false) {
   const normalized = normalizeRoomCode(roomId);
   if (!normalized) return;
 
@@ -4265,7 +4265,8 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
     ? buildMediaLoadSignature(previousMedia.mediaUrl, previousMedia.masterPlaylistUrl, previousSeriesContext)
     : null;
   const nextLoadSignature = buildMediaLoadSignature(payload.mediaUrl, payload.masterPlaylistUrl, nextSeriesContext);
-  const shouldReloadPlayer = pendingEpisodeMatched
+  const shouldReloadPlayer = forceReload
+    || pendingEpisodeMatched
     || !previousMedia
     || previousLoadSignature !== nextLoadSignature;
 
@@ -5687,7 +5688,7 @@ async function start() {
         selectedQuality: selectedLabel || "not specified"
       });
 
-      updateRoomFromMediaPayload(effectiveRoomId, payload, true);
+      updateRoomFromMediaPayload(effectiveRoomId, payload, true, Boolean(sourceRefreshPending));
       if (sourceRefreshPending) pendingMediaSourceRefresh = null;
 
       if (pendingMediaSelection) {
