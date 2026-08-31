@@ -4415,7 +4415,8 @@ function getEpisodeTargetForRequest(targetEpisode) {
   return {
     seasonId: targetEpisode.seasonId,
     episodeId: targetEpisode.episodeId,
-    title: targetEpisode.title || null
+    title: targetEpisode.title || null,
+    pageUrl: targetEpisode.pageUrl || targetEpisode.sourcePageUrl || null
   };
 }
 
