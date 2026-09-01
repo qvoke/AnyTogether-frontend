@@ -33,6 +33,7 @@ const state = {
   roundTripMs: null,
   roomId: null,
   roomState: null,
+  pendingMediaSource: null,
   sourceId: null,
   sourceGeneration: 0,
   playbackEvents: []
@@ -244,6 +245,7 @@ function connectRoom(roomId) {
     closeConnection();
     state.roomId = null;
     state.roomState = null;
+    state.pendingMediaSource = null;
     unloadSource();
     return false;
   }
@@ -255,6 +257,7 @@ function connectRoom(roomId) {
   closeConnection();
   state.roomId = nextRoomId;
   state.roomState = null;
+  state.pendingMediaSource = null;
   state.sourceId = null;
   const generation = ++state.connectionGeneration;
   openConnection(generation);
@@ -349,6 +352,19 @@ function applySnapshot(nextState, serverTimeMs) {
   }
   if (state.roomState && nextState.version < state.roomState.version) {
     return;
+  }
+  if (state.pendingMediaSource) {
+    if (Date.now() > state.pendingMediaSource.expiresAt) {
+      state.pendingMediaSource = null;
+    } else if (nextState.media?.url !== state.pendingMediaSource.url) {
+      logSyncEvent("Ignoring stale media snapshot", {
+        expectedUrl: state.pendingMediaSource.url,
+        receivedUrl: nextState.media?.url || null
+      });
+      return;
+    } else {
+      state.pendingMediaSource = null;
+    }
   }
 
   const previousSourceId = state.roomState?.media?.id || null;
@@ -666,6 +682,10 @@ function loadInterfaceMedia(url, forceReload = false) {
       updatedAtMs: Date.now()
     }),
     media: nextMedia
+  };
+  state.pendingMediaSource = {
+    url: sourceUrl,
+    expiresAt: Date.now() + 15_000
   };
   loadSource(nextMedia);
   return true;
