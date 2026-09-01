@@ -1529,8 +1529,9 @@ const FORWARDED_MEDIA_DEDUP_MS = 30000;
 const FORWARDED_MEDIA_CACHE = new Map();
 const MEDIA_FORWARD_IN_FLIGHT = new Map();
 
-function buildMediaForwardSignature(pageUrl, sourcePageUrl, targetUiTabId = null, targetRoomId = null) {
+function buildMediaForwardSignature(mediaUrl, pageUrl, sourcePageUrl, targetUiTabId = null, targetRoomId = null) {
   return JSON.stringify({
+    mediaUrl: String(mediaUrl || ""),
     sourcePageUrl: normalizePageUrl(sourcePageUrl || pageUrl) || String(sourcePageUrl || pageUrl || ""),
     targetUiTabId: Number.isFinite(targetUiTabId) ? targetUiTabId : null,
     targetRoomId: targetRoomId || null
@@ -1810,6 +1811,7 @@ chrome.webRequest.onBeforeRequest.addListener(
 
 function forwardMediaToUi(mediaUrl, pageUrl, seriesContext, sourcePageUrl = null, sourceTabId = null, targetUiTabId = null) {
   const sourceKey = JSON.stringify({
+    mediaUrl: String(mediaUrl || ""),
     sourcePageUrl: normalizePageUrl(sourcePageUrl || pageUrl) || String(sourcePageUrl || pageUrl || ""),
     sourceTabId: Number.isFinite(sourceTabId) ? sourceTabId : null,
     targetUiTabId: Number.isFinite(targetUiTabId) ? targetUiTabId : null
@@ -1853,7 +1855,7 @@ function sendMediaPayloadToUi(targetUiTabId, payload) {
 
 async function resolveAndForwardMediaToUi(mediaUrl, pageUrl, seriesContext, sourcePageUrl, sourceTabId, targetUiTabId) {
   const targetRoomId = await getTargetUiRoomId(targetUiTabId);
-  const signature = buildMediaForwardSignature(pageUrl, sourcePageUrl, targetUiTabId, targetRoomId);
+  const signature = buildMediaForwardSignature(mediaUrl, pageUrl, sourcePageUrl, targetUiTabId, targetRoomId);
   const now = Date.now();
   const lastSeen = FORWARDED_MEDIA_CACHE.get(signature) || 0;
   if (now - lastSeen < FORWARDED_MEDIA_DEDUP_MS) {
