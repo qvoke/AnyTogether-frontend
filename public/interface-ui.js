@@ -4490,14 +4490,16 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
   _lastLoadBlockedUntil = 0;
   pendingMediaSourceRefresh = {
     requestedAt: Date.now(),
-    reason: overrides.sourceRefreshReason || "episode-resolution"
+    reason: overrides.sourceRefreshReason || "episode-resolution",
+    requestToken: overrides.requestToken || crypto.randomUUID()
   };
 
   const payload = {
     pageUrl,
     roomId,
     seriesContext,
-    targetEpisode: getEpisodeTargetForRequest(targetEpisode)
+    targetEpisode: getEpisodeTargetForRequest(targetEpisode),
+    requestToken: pendingMediaSourceRefresh.requestToken
   };
 
   if (overrides.translatorId != null) {
@@ -5590,6 +5592,15 @@ async function start() {
       const currentSeriesContext = roomState.currentMedia?.seriesContext || null;
       const contextWasExpanded = hasSeriesContextUpgrade(payload.seriesContext, currentSeriesContext);
       const sourceRefreshPending = pendingMediaSourceRefresh && Date.now() - pendingMediaSourceRefresh.requestedAt < 15000;
+      const requestTokenMatches = !sourceRefreshPending?.requestToken ||
+        !payload.requestToken || payload.requestToken === sourceRefreshPending.requestToken;
+      if (sourceRefreshPending && !requestTokenMatches) {
+        appendPlaybackDebugEntry("Ignoring stale media response", {
+          expectedRequestToken: sourceRefreshPending.requestToken,
+          receivedRequestToken: payload.requestToken || null
+        });
+        return;
+      }
       const sourceChanged = sourceRefreshPending || hasMediaSourceChange(payload, roomState.currentMedia);
       const video = document.querySelector('[data-current-room-shell] #player');
       if (
@@ -5824,9 +5835,10 @@ async function start() {
     const selectedEpisode = getSelectedEpisodeForActions();
     if (selectedEpisode) {
       requestEpisodeResolution(selectedEpisode, {
-        translatorId: roomState.ui.translatorId,
-        qualityLabel: roomState.ui.qualityLabel,
-        pageUrl: detail.requestedPageUrl || selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null
+      translatorId: roomState.ui.translatorId,
+      qualityLabel: roomState.ui.qualityLabel,
+      pageUrl: detail.requestedPageUrl || selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
+      requestToken: detail.requestToken || null
       });
     }
   });
@@ -5844,6 +5856,7 @@ async function start() {
       requestedPageUrl: detail.requestedPageUrl || null,
       requestedSourceRefresh: detail.requestedSourceRefresh === true,
       sourceRefreshReason: detail.sourceRefreshReason || null,
+      requestToken: detail.requestToken || null,
       requestedQualityLabel: detail.requestedQualityLabel || null,
       requestedTranslatorId: detail.requestedTranslatorId || null
     });

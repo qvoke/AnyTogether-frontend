@@ -221,6 +221,7 @@ function sendRuntimeMessage(message) {
       if (!response?.ok) return;
       postToPage(EXTENSION_TO_PAGE_EVENT, {
         roomId: event.data.payload.roomId,
+        requestToken: response.requestToken || event.data.payload.requestToken || null,
         mediaUrl: response.mediaUrl,
         masterPlaylistUrl: response.masterPlaylistUrl || null,
         pageUrl: response.pageUrl,

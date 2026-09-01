@@ -711,9 +711,11 @@ function requestAutoplay() {
 }
 
 function sendMediaRequest(params) {
+  const requestToken = params?.requestToken || crypto.randomUUID();
   window.dispatchEvent(new CustomEvent("anytogether:outbound-media-request", {
     detail: {
       ...(params || {}),
+      requestToken,
       requestedSourceRefresh: true,
       sourceRefreshReason: params?.sourceRefreshReason || "player-settings"
     }
