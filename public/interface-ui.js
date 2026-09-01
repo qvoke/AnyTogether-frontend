@@ -5597,7 +5597,7 @@ async function start() {
       const contextWasExpanded = hasSeriesContextUpgrade(payload.seriesContext, currentSeriesContext);
       const sourceRefreshPending = pendingMediaSourceRefresh && Date.now() - pendingMediaSourceRefresh.requestedAt < 15000;
       const requestTokenMatches = !sourceRefreshPending?.requestToken ||
-        !payload.requestToken || payload.requestToken === sourceRefreshPending.requestToken;
+        payload.requestToken === sourceRefreshPending.requestToken;
       if (sourceRefreshPending && !requestTokenMatches) {
         appendPlaybackDebugEntry("Ignoring stale media response", {
           expectedRequestToken: sourceRefreshPending.requestToken,
