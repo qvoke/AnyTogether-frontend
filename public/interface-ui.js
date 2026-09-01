@@ -1378,11 +1378,13 @@ function getPendingEpisodeSelection(roomState) {
   if (!Number.isFinite(seasonId) || !Number.isFinite(episodeId)) return null;
   return {
     seasonId,
-    episodeId
+    episodeId,
+    translatorId: Number.isFinite(Number(pending.selectedTranslatorId)) ? Number(pending.selectedTranslatorId) : null,
+    qualityLabel: pending.selectedQualityLabel || null
   };
 }
 
-function setPendingEpisodeSelection(roomState, targetEpisode, lockMs = 12000) {
+function setPendingEpisodeSelection(roomState, targetEpisode, lockMs = 12000, selection = {}) {
   if (!roomState) return;
   const seasonId = Number(targetEpisode?.seasonId);
   const episodeId = Number(targetEpisode?.episodeId);
@@ -1391,6 +1393,10 @@ function setPendingEpisodeSelection(roomState, targetEpisode, lockMs = 12000) {
   roomState.ui._pendingEpisodeTarget = {
     seasonId,
     episodeId,
+    selectedTranslatorId: Number.isFinite(Number(selection.translatorId ?? roomState.ui.translatorId))
+      ? Number(selection.translatorId ?? roomState.ui.translatorId)
+      : null,
+    selectedQualityLabel: selection.qualityLabel || roomState.ui.qualityLabel || null,
     requestedAt: Date.now()
   };
   roomState.ui._pendingEpisodeLockedUntil = Date.now() + Math.max(1000, lockMs);
@@ -5601,7 +5607,7 @@ async function start() {
 
       const now = Date.now();
 
-      if (!incomingRoomId && hasSeriesContext) {
+      if (!incomingRoomId && hasSeriesContext && !getPendingEpisodeSelection(roomState)) {
         clearPendingEpisodeSelection(roomState);
       }
       const pendingEpisode = getPendingEpisodeSelection(roomState);
@@ -5612,7 +5618,11 @@ async function start() {
         Number.isFinite(payloadSeasonId) &&
         Number.isFinite(payloadEpisodeId) &&
         pendingEpisode.seasonId === payloadSeasonId &&
-        pendingEpisode.episodeId === payloadEpisodeId;
+        pendingEpisode.episodeId === payloadEpisodeId &&
+        (pendingEpisode.translatorId == null || payload.seriesContext?.selectedTranslatorId == null ||
+          pendingEpisode.translatorId === Number(payload.seriesContext.selectedTranslatorId)) &&
+        (!pendingEpisode.qualityLabel || !payload.seriesContext?.selectedQualityLabel ||
+          pendingEpisode.qualityLabel === payload.seriesContext.selectedQualityLabel);
 
       if (pendingEpisode && !payloadMatchesPendingEpisode) {
         appendPlaybackDebugEntry("Ignoring media while episode switch is pending", {
