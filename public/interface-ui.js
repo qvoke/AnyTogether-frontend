@@ -2175,6 +2175,38 @@ function getTranslators() {
   return Array.isArray(getActiveSeriesContext()?.translators) ? getActiveSeriesContext().translators : [];
 }
 
+function requestMediaSelection(targetEpisode, overrides = {}) {
+  const roomState = getActiveRoomState();
+  if (!roomState || !targetEpisode) return false;
+
+  const selection = {
+    translatorId: overrides.translatorId ?? roomState.ui.translatorId ?? null,
+    qualityLabel: overrides.qualityLabel || roomState.ui.qualityLabel || null
+  };
+  const pageUrl = overrides.pageUrl || targetEpisode.pageUrl || targetEpisode.sourcePageUrl || null;
+
+  if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
+    setPendingEpisodeSelection(roomState, targetEpisode, 12000, selection);
+    window.__sendMediaRequest({
+      requestedSeasonId: targetEpisode.seasonId,
+      requestedEpisodeId: targetEpisode.episodeId,
+      requestedPageUrl: pageUrl,
+      requestedTranslatorId: selection.translatorId,
+      requestedQualityLabel: selection.qualityLabel,
+      requestToken: crypto.randomUUID()
+    });
+    return true;
+  }
+
+  requestEpisodeResolution(targetEpisode, {
+    ...selection,
+    pageUrl,
+    requestToken: overrides.requestToken || null,
+    sourceRefreshReason: overrides.sourceRefreshReason || "media-selection"
+  });
+  return true;
+}
+
 function selectTranslator(translatorId) {
   const roomState = getActiveRoomState();
   const translator = getTranslators().find((item) => Number(item.translatorId) === Number(translatorId));
@@ -2184,22 +2216,11 @@ function selectTranslator(translatorId) {
   renderSeriesPanel();
   const selectedEpisode = getSelectedEpisodeForActions();
   if (!selectedEpisode) return;
-  if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
-    setPendingEpisodeSelection(roomState, selectedEpisode);
-    window.__sendMediaRequest({
-      requestedSeasonId: selectedEpisode.seasonId,
-      requestedEpisodeId: selectedEpisode.episodeId,
-      requestedPageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
-      requestedTranslatorId: translator.translatorId,
-      requestedQualityLabel: roomState.ui.qualityLabel
-    });
-    appendPlaybackDebugEntry("Translation request sent to host", { translatorId: translator.translatorId });
-    return;
-  }
-  requestEpisodeResolution(selectedEpisode, {
+  requestMediaSelection(selectedEpisode, {
     translatorId: translator.translatorId,
     qualityLabel: roomState.ui.qualityLabel,
-    pageUrl: selectedEpisode.pageUrl || null
+    pageUrl: selectedEpisode.pageUrl || null,
+    sourceRefreshReason: "translator-selection"
   });
 }
 
@@ -2269,22 +2290,11 @@ window.__settingsSetQualityLabel = function(label) {
   // Trigger resolution
   const selectedEpisode = getSelectedEpisodeForActions();
   if (selectedEpisode) {
-    if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
-      setPendingEpisodeSelection(roomState, selectedEpisode);
-      window.__sendMediaRequest({
-        requestedSeasonId: selectedEpisode.seasonId,
-        requestedEpisodeId: selectedEpisode.episodeId,
-        requestedPageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
-        requestedTranslatorId: roomState.ui.translatorId,
-        requestedQualityLabel: label
-      });
-      appendPlaybackDebugEntry("Quality request sent to host", { qualityLabel: label });
-      return;
-    }
-    requestEpisodeResolution(selectedEpisode, {
+    requestMediaSelection(selectedEpisode, {
       translatorId: roomState.ui.translatorId,
       qualityLabel: label,
-      pageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null
+      pageUrl: selectedEpisode.pageUrl || selectedEpisode.sourcePageUrl || null,
+      sourceRefreshReason: "quality-selection"
     });
   }
 };
@@ -2533,20 +2543,10 @@ function renderSeriesPanel() {
       roomState.ui.episodeId = nextEpisode?.episodeId ?? null;
       renderSeriesPanel();
       if (!nextEpisode) return;
-      if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
-        setPendingEpisodeSelection(roomState, nextEpisode);
-        window.__sendMediaRequest({
-          requestedSeasonId: nextEpisode.seasonId,
-          requestedEpisodeId: nextEpisode.episodeId,
-          requestedTranslatorId: roomState.ui.translatorId,
-          requestedQualityLabel: roomState.ui.qualityLabel
-        });
-        appendPlaybackDebugEntry("Episode request sent to host", { seasonId: nextEpisode.seasonId, episodeId: nextEpisode.episodeId });
-        return;
-      }
-      requestEpisodeResolution(nextEpisode, {
+      requestMediaSelection(nextEpisode, {
         translatorId: roomState.ui.translatorId,
-        qualityLabel: roomState.ui.qualityLabel
+        qualityLabel: roomState.ui.qualityLabel,
+        sourceRefreshReason: "season-selection"
       });
     }
   );
@@ -2666,22 +2666,10 @@ function renderSeriesPanel() {
     button.addEventListener("click", () => {
       roomState.ui.seasonId = episode.seasonId || roomState.ui.seasonId;
       roomState.ui.episodeId = episode.episodeId;
-      if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
-        setPendingEpisodeSelection(roomState, episode);
-        window.__sendMediaRequest({
-          requestedSeasonId: episode.seasonId,
-          requestedEpisodeId: episode.episodeId,
-          requestedTranslatorId: roomState.ui.translatorId,
-          requestedQualityLabel: roomState.ui.qualityLabel
-        });
-        appendPlaybackDebugEntry("Episode request sent to host", { seasonId: episode.seasonId, episodeId: episode.episodeId });
-        renderSeriesPanel();
-        episodePicker?.removeAttribute("open");
-        return;
-      }
-      requestEpisodeResolution(episode, {
+      requestMediaSelection(episode, {
         translatorId: roomState.ui.translatorId,
-        qualityLabel: roomState.ui.qualityLabel
+        qualityLabel: roomState.ui.qualityLabel,
+        sourceRefreshReason: "episode-selection"
       });
       renderSeriesPanel();
       episodePicker?.removeAttribute("open");
