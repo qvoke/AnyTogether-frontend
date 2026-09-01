@@ -4495,7 +4495,9 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
   pendingMediaSourceRefresh = {
     requestedAt: Date.now(),
     reason: overrides.sourceRefreshReason || "episode-resolution",
-    requestToken: overrides.requestToken || crypto.randomUUID()
+    requestToken: overrides.requestToken || crypto.randomUUID(),
+    translatorId: overrides.translatorId ?? roomState.ui.translatorId ?? null,
+    qualityLabel: overrides.qualityLabel || roomState.ui.qualityLabel || null
   };
 
   const payload = {
@@ -5554,7 +5556,7 @@ async function start() {
 
     if (event.data?.type === PAGE_EVENT_MEDIA_FOUND) {
       clearPendingSearchStatusTimer();
-      const payload = event.data?.payload || {};
+      let payload = event.data?.payload || {};
       const incomingRoomId = normalizeRoomCode(payload.roomId);
 
       appendPlaybackDebugEntry("Extension media found", {
@@ -5604,6 +5606,16 @@ async function start() {
           receivedRequestToken: payload.requestToken || null
         });
         return;
+      }
+      if (sourceRefreshPending && payload.seriesContext) {
+        payload = {
+          ...payload,
+          seriesContext: {
+            ...payload.seriesContext,
+            selectedTranslatorId: sourceRefreshPending.translatorId ?? payload.seriesContext.selectedTranslatorId ?? null,
+            selectedQualityLabel: sourceRefreshPending.qualityLabel || payload.seriesContext.selectedQualityLabel || null
+          }
+        };
       }
       const sourceChanged = sourceRefreshPending || hasMediaSourceChange(payload, roomState.currentMedia);
       const video = document.querySelector('[data-current-room-shell] #player');
