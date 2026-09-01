@@ -635,18 +635,40 @@ function handleHlsError(Hls, hls, data) {
   logSyncEvent("HLS playback error", data.details || "Unknown HLS error");
 }
 
-function loadInterfaceMedia(url) {
+function loadInterfaceMedia(url, forceReload = false) {
   const sourceUrl = String(url || "").trim();
   if (!sourceUrl) {
     return false;
   }
 
   const media = state.roomState?.media;
-  if (media?.url === sourceUrl) {
+  if (!forceReload && media?.url === sourceUrl) {
     return true;
   }
 
-  return Boolean(state.roomId);
+  if (!state.roomId) {
+    return false;
+  }
+
+  const nextMedia = {
+    id: `local-${crypto.randomUUID()}`,
+    kind: /\.m3u8(?:\?|$)/i.test(sourceUrl) ? "hls" : "mp4",
+    url: sourceUrl
+  };
+  state.roomState = {
+    ...(state.roomState || {
+      version: 0,
+      playback: {
+        anchorPositionSec: 0,
+        anchorServerTimeMs: Date.now(),
+        paused: true
+      },
+      updatedAtMs: Date.now()
+    }),
+    media: nextMedia
+  };
+  loadSource(nextMedia);
+  return true;
 }
 
 function bindPlayerEvents() {
@@ -850,8 +872,8 @@ window.anyTogetherSyncBridge = {
   connectRoom(roomId) {
     return connectRoom(roomId);
   },
-  loadMedia(url) {
-    return loadInterfaceMedia(url);
+  loadMedia(url, forceReload = false) {
+    return loadInterfaceMedia(url, forceReload);
   },
   play() {
     setPlaybackBlocked(false);
