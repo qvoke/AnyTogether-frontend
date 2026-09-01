@@ -712,13 +712,17 @@ function requestAutoplay() {
 
 function sendMediaRequest(params) {
   const requestToken = params?.requestToken || crypto.randomUUID();
+  const detail = {
+    ...(params || {}),
+    requestToken,
+    requestedSourceRefresh: true,
+    sourceRefreshReason: params?.sourceRefreshReason || "player-settings"
+  };
+  if (typeof window.__sendMediaRequestDirect === "function") {
+    return window.__sendMediaRequestDirect(detail);
+  }
   window.dispatchEvent(new CustomEvent("anytogether:outbound-media-request", {
-    detail: {
-      ...(params || {}),
-      requestToken,
-      requestedSourceRefresh: true,
-      sourceRefreshReason: params?.sourceRefreshReason || "player-settings"
-    }
+    detail
   }));
 }
 

@@ -5862,6 +5862,24 @@ async function start() {
     });
   });
 
+  window.__sendMediaRequestDirect = (detail = {}) => {
+    const roomState = getActiveRoomState();
+    if (!roomState) return false;
+    sendWs({
+      type: "room:media-request",
+      roomId: roomState.code,
+      requestedSeasonId: detail.requestedSeasonId || null,
+      requestedEpisodeId: detail.requestedEpisodeId || null,
+      requestedPageUrl: detail.requestedPageUrl || null,
+      requestedSourceRefresh: detail.requestedSourceRefresh === true,
+      sourceRefreshReason: detail.sourceRefreshReason || null,
+      requestToken: detail.requestToken || null,
+      requestedQualityLabel: detail.requestedQualityLabel || null,
+      requestedTranslatorId: detail.requestedTranslatorId || null
+    });
+    return true;
+  };
+
   window.addEventListener("anytogether:media-recovery-request", () => {
     if (!hasLocalExtension()) return;
     requestCurrentMediaRecovery();
