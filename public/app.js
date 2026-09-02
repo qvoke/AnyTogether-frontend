@@ -701,7 +701,11 @@ function getWsUrl(room, role, name, hasExtension = false) {
     hasExtension: hasExtension ? "true" : "false"
   });
 
-  return `${window.AnyTogetherBackend.resolveWebSocketUrl("/ws")}?${params.toString()}`;
+  const backendBaseUrl = window.WATCH_TOGETHER_API_BASE_URL || window.location.origin;
+  const backendUrl = new URL("/ws", backendBaseUrl);
+  backendUrl.protocol = backendUrl.protocol === "https:" ? "wss:" : "ws:";
+  backendUrl.search = params.toString();
+  return backendUrl.toString();
 }
 
 function isHlsSource(url) {
