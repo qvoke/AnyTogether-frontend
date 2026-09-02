@@ -671,18 +671,6 @@ function loadInterfaceMedia(url, forceReload = false) {
     kind: /\.m3u8(?:\?|$)/i.test(sourceUrl) ? "hls" : "mp4",
     url: sourceUrl
   };
-  state.roomState = {
-    ...(state.roomState || {
-      version: 0,
-      playback: {
-        anchorPositionSec: 0,
-        anchorServerTimeMs: Date.now(),
-        paused: true
-      },
-      updatedAtMs: Date.now()
-    }),
-    media: nextMedia
-  };
   state.pendingMediaSource = {
     url: sourceUrl,
     expiresAt: Date.now() + 15_000
