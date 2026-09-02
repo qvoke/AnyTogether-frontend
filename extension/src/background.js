@@ -12,7 +12,8 @@ const FORWARDED_SERIES_CONTEXT_SIGNATURES = new Map();
 
 function isUiPageUrl(value) {
   const url = String(value || "");
-  return url.includes("localhost:3000") || /https?:\/\/qvoke\.github\.io\/AnyTogether(?:\/|[?#]|$)/i.test(url);
+  return /https?:\/\/(?:localhost|127\.0\.0\.1):(?:3000|5173)(?:\/|[?#]|$)/i.test(url) ||
+    /https?:\/\/qvoke\.github\.io\/AnyTogether(?:\/|[?#]|$)/i.test(url);
 }
 
 function sendStatus(tabId, message) {
