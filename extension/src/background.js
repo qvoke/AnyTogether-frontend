@@ -1,11 +1,5 @@
 import { getParserConfigForUrl } from "./parser-configs.js";
 import { extractSeriesContextInPage } from "./extraction-engine.js";
-import { createUiRegistry, UI_REGISTRATION_STORAGE_KEY } from "./ui-registry.js";
-import {
-  buildDirectStreamResolution,
-  createDirectResolverRequest,
-  findDirectResolverConfig
-} from "./direct-resolver.js";
 
 const SEARCH_REQUEST_EVENT = "WT_SEARCH_REQUEST";
 const RESOLVE_PAGE_REQUEST_EVENT = "WT_RESOLVE_PAGE_URL";
@@ -13,26 +7,13 @@ const SERIES_CONTEXT_FOUND_EVENT = "WT_SERIES_CONTEXT_FOUND";
 const EXTRACTION_DIAGNOSTIC_EVENT = "WT_EXTRACTION_DIAGNOSTIC";
 const EXTENSION_STATUS_EVENT = "WT_EXTENSION_STATUS";
 const EXTENSION_ERROR_EVENT = "WT_EXTENSION_ERROR";
-const UI_REGISTRATION_EVENT = "WT_UI_REGISTER";
 const MEDIA_URL_REGEX = /https?:\/\/[^\s"'<>]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/i;
 const FORWARDED_SERIES_CONTEXT_SIGNATURES = new Map();
-const UI_REGISTRY = createUiRegistry();
 
-function persistUiRegistry() {
-  chrome.storage.session?.set(
-    { [UI_REGISTRATION_STORAGE_KEY]: UI_REGISTRY.serialize() },
-    () => void chrome.runtime.lastError
-  );
+function isUiPageUrl(value) {
+  const url = String(value || "");
+  return url.includes("localhost:3000") || /https?:\/\/qvoke\.github\.io\/AnyTogether(?:\/|[?#]|$)/i.test(url);
 }
-
-function registerUiTab(tabId, pageUrl) {
-  UI_REGISTRY.register(tabId, pageUrl);
-  persistUiRegistry();
-}
-
-chrome.storage.session?.get([UI_REGISTRATION_STORAGE_KEY], (result) => {
-  UI_REGISTRY.hydrate(result?.[UI_REGISTRATION_STORAGE_KEY]);
-});
 
 function sendStatus(tabId, message) {
   if (typeof tabId !== "number") return;
@@ -105,7 +86,7 @@ function sendSeriesContextToUi(tabId, pageUrl, seriesContext) {
   chrome.tabs.query({}, (tabs) => {
     if (!tabs) return;
     for (const tab of tabs) {
-      if (tab.status === "complete" && UI_REGISTRY.isTab(tab)) {
+      if (tab.status === "complete" && isUiPageUrl(tab.url)) {
         sendTabMessage(tab.id, message);
       }
     }
@@ -303,6 +284,90 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function normalizeQualityLabel(label) {
+  return String(label || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function isPlayableQualityLabel(label) {
+  const normalized = normalizeQualityLabel(label);
+  if (!normalized) return false;
+  if (normalized.includes("ultra")) return false;
+
+  const compact = normalized.replace(/\s+/g, "");
+  return /^(?:\d{3,4}(?:p|hd|fhd|uhd)?|\d{3,4}x\d{3,4}|[48]k)$/.test(compact);
+}
+
+function parseStreamOptions(streamText) {
+  if (typeof streamText !== "string" || !streamText) return [];
+
+  const options = [];
+  const entries = streamText.split(/,(?=\[[^\]]+\])/g);
+
+  for (const entry of entries) {
+    const labelMatch = entry.match(/^\[([^\]]+)\]/);
+    const urlMatch = entry.match(/https?:\/\/[^\s"'<>]+/i);
+
+    if (!labelMatch || !urlMatch) continue;
+
+    const label = String(labelMatch[1] || "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const url = String(urlMatch[0] || "").trim();
+
+    if (!label || !url) continue;
+    if (!isPlayableQualityLabel(label)) continue;
+
+    options.push({
+      label,
+      normalizedLabel: normalizeQualityLabel(label),
+      url
+    });
+  }
+
+  return options;
+}
+
+function pickStreamOption(options, preferredQualityLabel, defaultQualityLabel) {
+  if (!Array.isArray(options) || options.length === 0) return null;
+
+  const parseResolution = (label) => {
+    const value = Number.parseInt(String(label || "").replace(/[^0-9]/g, ""), 10);
+    return Number.isFinite(value) ? value : null;
+  };
+
+  const preferred = normalizeQualityLabel(preferredQualityLabel);
+  if (preferred) {
+    const exactMatch = options.find((option) => option.normalizedLabel === preferred);
+    if (exactMatch) return exactMatch;
+
+    const looseMatch = options.find((option) => option.normalizedLabel.includes(preferred));
+    if (looseMatch) return looseMatch;
+  }
+
+  const ranked = options
+    .map((option) => ({ option, resolution: parseResolution(option.label) ?? parseResolution(option.normalizedLabel) ?? 0 }))
+    .sort((a, b) => b.resolution - a.resolution);
+
+  if (ranked.length && ranked[0].resolution > 0) {
+    return ranked[0].option;
+  }
+
+  const defaultMatch = normalizeQualityLabel(defaultQualityLabel);
+  if (defaultMatch) {
+    const exactDefault = options.find((option) => option.normalizedLabel === defaultMatch);
+    if (exactDefault) return exactDefault;
+  }
+
+  return options[0];
+}
+
 function pickHighestStreamOption(options) {
   if (!Array.isArray(options) || options.length === 0) return null;
   return options
@@ -310,15 +375,76 @@ function pickHighestStreamOption(options) {
     .sort((left, right) => right.resolution - left.resolution)[0]?.option || options[0];
 }
 
+function readObjectPath(value, path) {
+  const parts = String(path || "").split(".").filter(Boolean);
+  let current = value;
+  for (const part of parts) {
+    if (current == null) return null;
+    current = current[part];
+  }
+  return current ?? null;
+}
+
+function resolveConfigValue(expression, context) {
+  if (typeof expression !== "string" || !expression.startsWith("$")) {
+    return expression;
+  }
+
+  return readObjectPath(context, expression.slice(1));
+}
+
+function getDirectResolverContext(seriesContext, targetEpisode, options = {}) {
+  const resolver = seriesContext?.resolver || {};
+  return {
+    resolver,
+    target: targetEpisode || {},
+    selectedTranslatorId: Number.isFinite(Number(options.translatorId))
+      ? Number(options.translatorId)
+      : Number(seriesContext?.selectedTranslatorId ?? resolver.translatorId ?? null),
+    selectedQualityLabel: options.qualityLabel || seriesContext?.selectedQualityLabel || null
+  };
+}
+
+function findDirectResolverConfig(profile, seriesContext, source = {}) {
+  const resolverType = source.resolverType || "ajaxStreamList";
+  const provider = seriesContext?.resolver?.provider || null;
+  return (Array.isArray(profile?.directResolvers) ? profile.directResolvers : []).find((resolverConfig) =>
+    resolverConfig?.type === resolverType &&
+    (!resolverConfig.provider || !provider || resolverConfig.provider === provider)
+  ) || null;
+}
+
 async function fetchDirectStreamList(resolverConfig, seriesContext, targetEpisode, options = {}) {
-  const request = createDirectResolverRequest(resolverConfig, seriesContext, targetEpisode, options);
-  if (!request) return null;
+  if (!resolverConfig || resolverConfig.type !== "ajaxStreamList" || !seriesContext || !targetEpisode) {
+    return null;
+  }
+
+  const context = getDirectResolverContext(seriesContext, targetEpisode, options);
+  const origin = context.resolver.origin || seriesContext?.resolver?.origin;
+  if (!origin || !resolverConfig.url) return null;
+
+  const endpoint = new URL(resolverConfig.url, origin);
+  if (resolverConfig.timestampQuery) {
+    endpoint.searchParams.set(resolverConfig.timestampQuery, String(Date.now()));
+  }
+
+  const bodyValues = {};
+  for (const [key, value] of Object.entries(resolverConfig.body || {})) {
+    const resolvedValue = resolveConfigValue(value, context);
+    bodyValues[key] = resolvedValue == null ? "" : String(resolvedValue);
+  }
 
   try {
     if (resolverConfig.executionContext === "page" && Number.isFinite(options.tabId)) {
       const [result] = await chrome.scripting.executeScript({
         target: { tabId: options.tabId },
-        args: [request],
+        args: [{
+          url: endpoint.href,
+          method: resolverConfig.method || "POST",
+          headers: resolverConfig.headers || {},
+          credentials: resolverConfig.credentials || "same-origin",
+          bodyValues
+        }],
         func: async (request) => {
           try {
             const response = await fetch(request.url, {
@@ -337,11 +463,11 @@ async function fetchDirectStreamList(resolverConfig, seriesContext, targetEpisod
       return result?.result || null;
     }
 
-    const response = await fetch(request.url, {
-      method: request.method,
-      headers: request.headers,
-      credentials: request.credentials,
-      body: new URLSearchParams(request.bodyValues)
+    const response = await fetch(endpoint.href, {
+      method: resolverConfig.method || "POST",
+      headers: resolverConfig.headers || {},
+      credentials: resolverConfig.credentials || "same-origin",
+      body: new URLSearchParams(bodyValues)
     });
 
     if (!response.ok) return null;
@@ -349,6 +475,48 @@ async function fetchDirectStreamList(resolverConfig, seriesContext, targetEpisod
   } catch {
     return null;
   }
+}
+
+function buildDirectStreamResolution(resolverConfig, ajaxData, seriesContext, targetEpisode, options = {}) {
+  const responseConfig = resolverConfig?.response || {};
+  const streamList = readObjectPath(ajaxData, responseConfig.streamListPath || "url");
+  if (!streamList || !seriesContext || !targetEpisode) return null;
+
+  const streamOptions = parseStreamOptions(streamList);
+  const selectedStream = pickStreamOption(
+    streamOptions,
+    options.qualityLabel,
+    responseConfig.defaultQualityPath
+      ? readObjectPath(ajaxData, responseConfig.defaultQualityPath)
+      : null
+  );
+
+  if (!selectedStream?.url) return null;
+
+  const seasonId = Number(targetEpisode.seasonId);
+  const episodeId = Number(targetEpisode.episodeId);
+  const episodes = Array.isArray(seriesContext.episodes) ? seriesContext.episodes : [];
+  const currentEpisodeIndex = episodes.findIndex(
+    (episode) => Number(episode?.seasonId) === seasonId && Number(episode?.episodeId) === episodeId
+  );
+
+  return {
+    mediaUrl: selectedStream.url,
+    masterPlaylistUrl: null,
+    pageUrl: seriesContext.resolver?.pageUrl || null,
+    seriesContext: {
+      ...seriesContext,
+      currentEpisodeIndex,
+      currentSeasonId: seasonId,
+      currentEpisodeId: episodeId,
+      selectedTranslatorId: Number(options.translatorId ?? seriesContext.selectedTranslatorId ?? seriesContext.resolver?.translatorId ?? null),
+      selectedQualityLabel: selectedStream.label,
+      availableQualities: streamOptions.map((option) => ({
+        label: option.label,
+        normalizedLabel: option.normalizedLabel
+      }))
+    }
+  };
 }
 
 async function resolveMediaFromSeriesContext(pageUrl, seriesContext, options = {}) {
@@ -1529,9 +1697,8 @@ const FORWARDED_MEDIA_DEDUP_MS = 30000;
 const FORWARDED_MEDIA_CACHE = new Map();
 const MEDIA_FORWARD_IN_FLIGHT = new Map();
 
-function buildMediaForwardSignature(mediaUrl, pageUrl, sourcePageUrl, targetUiTabId = null, targetRoomId = null) {
+function buildMediaForwardSignature(pageUrl, sourcePageUrl, targetUiTabId = null, targetRoomId = null) {
   return JSON.stringify({
-    mediaUrl: String(mediaUrl || ""),
     sourcePageUrl: normalizePageUrl(sourcePageUrl || pageUrl) || String(sourcePageUrl || pageUrl || ""),
     targetUiTabId: Number.isFinite(targetUiTabId) ? targetUiTabId : null,
     targetRoomId: targetRoomId || null
@@ -1555,7 +1722,7 @@ function forwardToUi(url) {
   console.log("[Background] Forwarding to UI:", (realUrl || url).substring(0, 100));
   chrome.tabs.query({}, (allTabs) => {
     if (!allTabs) return;
-    allTabs.filter(t => t.status === 'complete' && UI_REGISTRY.isTab(t))
+    allTabs.filter(t => t.status === 'complete' && isUiPageUrl(t.url))
       .forEach(tab => {
         sendTabMessage(tab.id, {
           type: "WT_SEARCH_RESULT_CLICKED",
@@ -1592,7 +1759,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
   if (details.sourceTabId > 0) {
     try {
       chrome.tabs.get(details.sourceTabId, (tab) => {
-        if (tab && UI_REGISTRY.isTab(tab)) {
+        if (tab && tab.url && isUiPageUrl(tab.url)) {
           _searchPopupTabId = details.tabId;
           SEARCH_POPUP_OWNER_TABS.set(details.tabId, details.sourceTabId);
           console.log("[Background] Search popup tab tracked:", _searchPopupTabId);
@@ -1653,8 +1820,6 @@ chrome.webNavigation.onDOMContentLoaded.addListener((details) => {
 
 // Reset popup tab tracking when that tab closes
 chrome.tabs.onRemoved.addListener((tabId) => {
-  UI_REGISTRY.remove(tabId);
-  persistUiRegistry();
   if (tabId === _searchPopupTabId) {
     _searchPopupTabId = null;
   }
@@ -1724,7 +1889,7 @@ function isMediaLikePageUrl(value) {
 function pickSourcePageUrl(...candidates) {
   for (const candidate of candidates) {
     if (typeof candidate !== "string" || !candidate) continue;
-    if (UI_REGISTRY.isUrl(candidate)) continue;
+    if (isUiPageUrl(candidate)) continue;
     if (isExtensionPageUrl(candidate) || isMediaLikePageUrl(candidate)) continue;
     return candidate;
   }
@@ -1734,7 +1899,7 @@ function pickSourcePageUrl(...candidates) {
 // Sniff media URLs (m3u8/mp4) from sites the user visits in the popup
 // and forward them to our UI page for playback.
 // Only active when user explicitly enables it via the sniffer toggle button.
-// Skip requests from registered UI pages to avoid forwarding playback back into itself.
+// Skip requests from our own page (localhost:3000) to avoid loops.
 const MEDIA_SNIFFER_UI_CACHE = new Set();
 chrome.webRequest.onBeforeRequest.addListener(
   (details) => {
@@ -1751,10 +1916,10 @@ chrome.webRequest.onBeforeRequest.addListener(
       return;
     }
 
-    if (UI_REGISTRY.isTabId(tabId) || UI_REGISTRY.isUrl(details.initiator)) {
+    if (details.initiator && isUiPageUrl(details.initiator)) {
       return;
     }
-    if (UI_REGISTRY.isUrl(details.documentUrl)) {
+    if (details.documentUrl && isUiPageUrl(details.documentUrl)) {
       return;
     }
 
@@ -1771,7 +1936,7 @@ chrome.webRequest.onBeforeRequest.addListener(
 
     chrome.tabs.query({}, (allTabs) => {
       if (!allTabs || !allTabs.length) return;
-      const uiTabs = allTabs.filter(t => t.status === 'complete' && UI_REGISTRY.isTab(t));
+      const uiTabs = allTabs.filter(t => t.status === 'complete' && isUiPageUrl(t.url));
 
       for (const tab of uiTabs) {
         MEDIA_SNIFFER_UI_CACHE.add(tab.id);
@@ -1811,7 +1976,6 @@ chrome.webRequest.onBeforeRequest.addListener(
 
 function forwardMediaToUi(mediaUrl, pageUrl, seriesContext, sourcePageUrl = null, sourceTabId = null, targetUiTabId = null) {
   const sourceKey = JSON.stringify({
-    mediaUrl: String(mediaUrl || ""),
     sourcePageUrl: normalizePageUrl(sourcePageUrl || pageUrl) || String(sourcePageUrl || pageUrl || ""),
     sourceTabId: Number.isFinite(sourceTabId) ? sourceTabId : null,
     targetUiTabId: Number.isFinite(targetUiTabId) ? targetUiTabId : null
@@ -1841,7 +2005,7 @@ function sendMediaPayloadToUi(targetUiTabId, payload) {
     allTabs
       .filter((tab) =>
         tab.status === "complete" &&
-        UI_REGISTRY.isTab(tab) &&
+        isUiPageUrl(tab.url) &&
         (!Number.isFinite(targetUiTabId) || tab.id === targetUiTabId)
       )
       .forEach((tab) => {
@@ -1855,7 +2019,7 @@ function sendMediaPayloadToUi(targetUiTabId, payload) {
 
 async function resolveAndForwardMediaToUi(mediaUrl, pageUrl, seriesContext, sourcePageUrl, sourceTabId, targetUiTabId) {
   const targetRoomId = await getTargetUiRoomId(targetUiTabId);
-  const signature = buildMediaForwardSignature(mediaUrl, pageUrl, sourcePageUrl, targetUiTabId, targetRoomId);
+  const signature = buildMediaForwardSignature(pageUrl, sourcePageUrl, targetUiTabId, targetRoomId);
   const now = Date.now();
   const lastSeen = FORWARDED_MEDIA_CACHE.get(signature) || 0;
   if (now - lastSeen < FORWARDED_MEDIA_DEDUP_MS) {
@@ -1978,12 +2142,6 @@ keepAlive();
 const CS_FORWARD_EVENT = "WT_SEARCH_RESULT_CLICKED";
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === UI_REGISTRATION_EVENT) {
-    registerUiTab(sender?.tab?.id, message.payload?.pageUrl || sender?.tab?.url);
-    sendResponse({ ok: true });
-    return;
-  }
-
   // Handle sniffer state toggle from UI
   if (message?.type === "WT_SNIFFER_STATE") {
     _snifferActive = message.payload?.active === true;
@@ -2058,7 +2216,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       allTabs
         .filter((tab) =>
           tab.status === "complete" &&
-          UI_REGISTRY.isTab(tab) &&
+          tab.url &&
+          isUiPageUrl(tab.url) &&
           (!Number.isFinite(targetUiTabId) || tab.id === targetUiTabId)
         )
         .forEach((tab) => {
