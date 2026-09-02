@@ -4287,6 +4287,14 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast, forceReloa
 
   if (state.activeRoomId === normalized && shouldReloadPlayer) {
     refreshActiveRoom();
+    if (window.anyTogetherSyncBridge?.connectRoom) {
+      window.anyTogetherSyncBridge.connectRoom(
+        roomState.code,
+        currentRole || "guest",
+        normalizeNickname(nicknameInput.value),
+        hasLocalExtension()
+      );
+    }
     if (window.anyTogetherSyncBridge?.loadMedia) {
       const effectiveUrl = roomState.currentMedia.masterPlaylistUrl || roomState.currentMedia.mediaUrl;
       window.anyTogetherSyncBridge.loadMedia(effectiveUrl, true);
