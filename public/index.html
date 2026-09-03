@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..900&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
   <meta name="description" content="Create a room, drop a stream and watch it together - synchronised playback, live chat and a shared playlist." />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.14/dist/hls.min.js"></script>
   <link rel="stylesheet" href="./player-styles.css" />
   <style>
     /* =============================================
@@ -2279,7 +2280,6 @@
     .shaka-controls-button-panel #playerSeriesControls { position:static; z-index:auto; }
     .shaka-controls-button-panel #playerSeriesControls { display:flex; align-items:center; gap:6px; margin:0 4px; }
     #playerSeriesControls.is-shaka-attached { position:static !important; right:auto; bottom:auto; z-index:auto; display:flex; align-items:center; gap:6px; margin:0 4px; }
-    .custom-player-controls .controls-right #playerSeriesControls.is-player-attached { position:static !important; right:auto; bottom:auto; z-index:auto; display:flex; align-items:center; gap:6px; margin:0 4px; }
     #playerSeriesControls .concept-picker::after, #playerSeriesControls .concept-autoplay-picker::after { display:none; }
     #playerSeriesControls .concept-picker { position:relative; border:1px solid rgba(255,255,255,.8); background:transparent; color:#fff; }
     #playerSeriesControls details .concept-picker { width:auto !important; min-width:28px; height:28px !important; gap:3px; padding:0 12px 0 4px; border:1px solid rgba(255,255,255,.42) !important; border-radius:4px; background:transparent !important; color:rgba(255,255,255,.9) !important; opacity:.9; transition:color .15s ease, border-color .15s ease, background-color .15s ease, opacity .15s ease; }
@@ -3778,8 +3778,8 @@
 
       <!-- Series ribbon -->
       <div id="seriesPanel" class="series-ribbon">
-        <div id="legacySeriesTitle" class="series-ribbon-title">Breaking Bad</div>
-        <div id="legacySeriesMeta" style="font-size:0.78rem;color:var(--muted);font-weight:500">example.com</div>
+        <div id="seriesTitle" class="series-ribbon-title">Breaking Bad</div>
+        <div id="seriesMeta" style="font-size:0.78rem;color:var(--muted);font-weight:500">example.com</div>
         <div style="height:20px;width:1px;background:var(--border);margin:0 4px"></div>
         <details id="legacySeasonPicker" style="position:relative">
           <summary style="list-style:none">
@@ -3803,7 +3803,7 @@
 
       <!-- PLAYER -->
       <div class="player-area player-shell">
-        <video id="player" preload="auto" playsinline style="display:none"></video>
+        <video id="player" playsinline style="display:none"></video>
 
         <div class="player-media-overlay" aria-hidden="true">
           <strong id="playerMediaTitle"></strong>
@@ -4164,7 +4164,7 @@
         <p id="searchHint" class="hidden"></p>
       </div>
       <section class="concept-player player-shell">
-        <video id="player" class="video-surface" preload="auto" playsinline></video>
+        <video id="player" playsinline style="display:none"></video>
         <div class="player-media-overlay"><strong id="playerMediaTitle"></strong><span id="playerMediaTime">00:00 / 00:00</span></div>
         <div class="player-idle-state"><div class="player-idle-icon">▶</div><p>No media loaded — search above or paste a URL</p></div>
         <div id="playerSeriesControls"><button id="seriesAutoplayButton" type="button" class="concept-picker concept-autoplay-picker" aria-label="Toggle autoplay"></button></div>
@@ -4431,13 +4431,8 @@
     });
   }
 </script>
-<script>
-  const isLocalFrontend = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-  window.WATCH_TOGETHER_API_BASE_URL = window.WATCH_TOGETHER_API_BASE_URL ||
-    (isLocalFrontend ? "http://127.0.0.1:8787" : window.location.origin);
-</script>
+<script type="module" src="./backend-config.js"></script>
 <script type="module" src="./player-ui.js"></script>
-<script type="module" src="./client/app.js"></script>
 <script type="module" src="./app.js"></script>
 <script type="module" src="./shared-topbar.js"></script>
 <script type="module" src="./interface-ui.js"></script>

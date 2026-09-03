@@ -22,7 +22,9 @@ function sendRuntimeMessage(message) {
   const isIframe = window !== window.top;
   const pageUrl = window.location.href;
   const isSearchPopupWindow = window.name === SEARCH_POPUP_WINDOW_NAME;
-  let isUiPage = false;
+  const isLocalUiPage = /https?:\/\/(?:localhost|127\.0\.0\.1):(?:3000|5173)(?:\/|[?#]|$)/i.test(pageUrl) ||
+    /https?:\/\/qvoke\.github\.io\/AnyTogether(?:\/|[?#]|$)/i.test(pageUrl);
+  let isUiPage = isLocalUiPage;
   let mediaObserver = null;
 
   console.log("[AnyTogether CS] Loaded at:", pageUrl, "| isIframe:", isIframe);
@@ -221,7 +223,6 @@ function sendRuntimeMessage(message) {
       if (!response?.ok) return;
       postToPage(EXTENSION_TO_PAGE_EVENT, {
         roomId: event.data.payload.roomId,
-        requestToken: response.requestToken || event.data.payload.requestToken || null,
         mediaUrl: response.mediaUrl,
         masterPlaylistUrl: response.masterPlaylistUrl || null,
         pageUrl: response.pageUrl,

@@ -2272,7 +2272,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         sendResponse({
           ok: true,
-          requestToken: message.payload.requestToken || null,
           mediaUrl: resolved.mediaUrl,
           masterPlaylistUrl: resolved.masterPlaylistUrl || null,
           pageUrl: resolved.pageUrl,
