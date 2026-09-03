@@ -12,7 +12,9 @@ const elements = {
   memberList: document.getElementById("memberList"),
   mediaUrl: document.getElementById("mediaUrl"),
   playbackState: document.getElementById("playbackState"),
-  player: document.getElementById("player") || document.getElementById("video"),
+  player: document.querySelector("[data-current-room-shell] #player") ||
+    document.getElementById("player") ||
+    document.getElementById("video"),
   revisionLabel: document.getElementById("revisionLabel"),
   roleSelect: document.getElementById("roleSelect"),
   roomInput: document.getElementById("roomInput"),
