@@ -964,43 +964,42 @@ function waitForMediaUrl(tabId, timeoutMs = 15000) {
 
   const promise = new Promise((resolve) => {
     const collectedUrls = [];
-    const timeoutId = setTimeout(async () => {
-      chrome.webRequest.onBeforeRequest.removeListener(listener);
+    let settled = false;
 
-      const m3u8Urls = [...new Set(collectedUrls.filter(url => /\.m3u8/i.test(url)))];
-      const mp4Urls = [...new Set(collectedUrls.filter(url => /\.mp4/i.test(url)))];
+    const finish = async (url) => {
+      if (settled || !url) return;
+      settled = true;
+      stop();
 
-      if (m3u8Urls.length > 0) {
-        for (const url of m3u8Urls) {
-          const resolved = await resolveBestQualityHls(url);
-          if (resolved?.masterUrl || resolved?.variants) {
-            resolve(resolved.masterUrl || url);
-            return;
-          }
-        }
-        for (const url of m3u8Urls) {
-          const resolved = await resolveBestQualityHls(url);
-          if (resolved?.url) {
-            resolve(resolved.url);
-            return;
-          }
-        }
-        resolve(m3u8Urls[0]);
+      if (!/\.m3u8/i.test(url)) {
+        resolve(url);
         return;
       }
 
-      if (mp4Urls.length > 0) {
-        resolve(mp4Urls[0]);
-        return;
-      }
+      const resolved = await resolveBestQualityHls(url);
+      resolve(resolved?.masterUrl || resolved?.url || url);
+    };
 
-      resolve(null);
+    const finishFromCollected = async () => {
+      const m3u8Url = collectedUrls.find((url) => /\.m3u8/i.test(url));
+      const mp4Url = collectedUrls.find((url) => /\.mp4/i.test(url));
+      await finish(m3u8Url || mp4Url || null);
+      if (!settled) {
+        settled = true;
+        stop();
+        resolve(null);
+      }
+    };
+
+    const timeoutId = setTimeout(() => {
+      void finishFromCollected();
     }, timeoutMs);
 
     function listener(details) {
       const candidate = details.url || "";
       if (!MEDIA_URL_REGEX.test(candidate)) return;
-      collectedUrls.push(candidate);
+      if (!collectedUrls.includes(candidate)) collectedUrls.push(candidate);
+      void finish(candidate);
     }
 
     stop = () => {
