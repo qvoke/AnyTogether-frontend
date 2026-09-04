@@ -2217,6 +2217,7 @@ function selectTranslator(translatorId) {
 
   roomState.ui.translatorId = translator.translatorId;
   renderSeriesPanel();
+  capturePendingMediaSourceRefresh(roomState);
   const selectedEpisode = getSelectedEpisodeForActions();
   if (!selectedEpisode) return;
   if (!canCurrentUserManageContent(roomState) && window.__sendMediaRequest) {
@@ -2225,7 +2226,8 @@ function selectTranslator(translatorId) {
       requestedSeasonId: selectedEpisode.seasonId,
       requestedEpisodeId: selectedEpisode.episodeId,
       requestedTranslatorId: translator.translatorId,
-      requestedQualityLabel: roomState.ui.qualityLabel
+      requestedQualityLabel: roomState.ui.qualityLabel,
+      requestedSourceRefresh: true
     });
     appendPlaybackDebugEntry("Translation request sent to host", { translatorId: translator.translatorId });
     return;
@@ -2235,6 +2237,17 @@ function selectTranslator(translatorId) {
     qualityLabel: roomState.ui.qualityLabel,
     pageUrl: selectedEpisode.pageUrl || null
   });
+}
+
+function capturePendingMediaSourceRefresh(roomState) {
+  const playbackSnapshot = typeof window.__getLocalPlaybackSnapshot === "function"
+    ? window.__getLocalPlaybackSnapshot()
+    : { currentTime: roomState.currentPlayback?.time || 0, paused: roomState.currentPlayback?.state !== "playing" };
+  pendingMediaSourceRefresh = {
+    requestedAt: Date.now(),
+    currentTime: Math.max(0, Number(playbackSnapshot.currentTime) || 0),
+    paused: playbackSnapshot.paused !== false
+  };
 }
 
 window.__settingsGetAvailableTranslators = function() {
@@ -2285,12 +2298,7 @@ window.__settingsSetQualityLabel = function(label) {
     return;
   }
 
-  // Save the playback position before the video is reloaded.
-  const video = document.getElementById('player');
-  if (video && Number.isFinite(video.currentTime) && video.currentTime > 0) {
-    window._qualityChangePendingTime = video.currentTime;
-    appendPlaybackDebugEntry("Quality save position", { time: video.currentTime.toFixed(2) });
-  }
+  capturePendingMediaSourceRefresh(roomState);
 
   roomState.ui.qualityLabel = label;
   // Update the picker display
@@ -2598,6 +2606,7 @@ function renderSeriesPanel() {
     (q) => {
       roomState.ui.qualityLabel = q.label;
       renderSeriesPanel();
+      capturePendingMediaSourceRefresh(roomState);
       // Update quality indicator: show requested quality
       if (window.updateQualityIndicator) {
         window.updateQualityIndicator(q.label, null);
@@ -2610,7 +2619,8 @@ function renderSeriesPanel() {
           requestedSeasonId: selectedEpisode.seasonId,
           requestedEpisodeId: selectedEpisode.episodeId,
           requestedTranslatorId: roomState.ui.translatorId,
-          requestedQualityLabel: q.label
+          requestedQualityLabel: q.label,
+          requestedSourceRefresh: true
         });
         appendPlaybackDebugEntry("Quality request sent to host", { qualityLabel: q.label });
         return;
@@ -3637,7 +3647,7 @@ function clearMedia() {
     currentMediaBadge.textContent = "";
     currentMediaBadge.classList.add("hidden");
   }
-  const player = document.getElementById("player");
+  const player = document.querySelector('[data-current-room-shell] #player') || document.getElementById('player');
   const idleState = document.querySelector(".player-idle-state");
   if (player) player.style.display = "none";
   if (idleState) idleState.classList.remove("hidden");
@@ -5193,7 +5203,7 @@ function bindUi() {
   seriesEpisodesEl?.addEventListener("wheel", handleSeriesEpisodesWheel, { passive: false });
   seriesEpisodesEl?.addEventListener("scroll", updateSeriesEpisodeOverflow, { passive: true });
   window.addEventListener("resize", updateSeriesEpisodeOverflow);
-  document.getElementById("player")?.addEventListener("ended", handleSeriesAutoplayEnded);
+  (document.querySelector('[data-current-room-shell] #player') || document.getElementById('player'))?.addEventListener("ended", handleSeriesAutoplayEnded);
 
   document.getElementById("seriesAutoplayButton")?.addEventListener("click", () => {
     const roomState = getActiveRoomState();
@@ -5744,7 +5754,7 @@ async function start() {
       const hasSeriesContext = hasNavigableSeriesContext(payload.seriesContext);
       const currentSeriesContext = roomState.currentMedia?.seriesContext || null;
       const contextWasExpanded = hasSeriesContextUpgrade(payload.seriesContext, currentSeriesContext);
-      const video = document.getElementById('player');
+      const video = document.querySelector('[data-current-room-shell] #player') || document.getElementById('player');
       if (
         video &&
         Number.isFinite(video.currentTime) &&
@@ -5969,14 +5979,7 @@ async function start() {
     renderSeriesPanel();
 
     if (detail.requestedSourceRefresh) {
-      const playbackSnapshot = typeof window.__getLocalPlaybackSnapshot === "function"
-        ? window.__getLocalPlaybackSnapshot()
-        : { currentTime: roomState.currentPlayback?.time || 0, paused: roomState.currentPlayback?.state !== "playing" };
-      pendingMediaSourceRefresh = {
-        requestedAt: Date.now(),
-        currentTime: Math.max(0, Number(playbackSnapshot.currentTime) || 0),
-        paused: playbackSnapshot.paused !== false
-      };
+      capturePendingMediaSourceRefresh(roomState);
     }
 
     const selectedEpisode = getSelectedEpisodeForActions();

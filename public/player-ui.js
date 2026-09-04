@@ -4,7 +4,7 @@
  */
 
 // ========== Elements ==========
-const video = document.getElementById('player');
+const video = document.querySelector('[data-current-room-shell] #player') || document.getElementById('player');
 const shell = video?.closest('.player-shell') || video?.parentElement;
 
 const UI = {
