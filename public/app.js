@@ -697,7 +697,9 @@ function canBroadcastLocalChange() {
 }
 
 function getWsUrl(room, role, name, hasExtension = false) {
-  const backendBaseUrl = window.WATCH_TOGETHER_API_BASE_URL || window.location.origin;
+  const backendBaseUrl = window.AnyTogetherBackend?.getBaseUrl?.()
+    || window.WATCH_TOGETHER_API_BASE_URL
+    || window.location.origin;
   const backendUrl = new URL(`/api/rooms/${encodeURIComponent(room)}/ws`, backendBaseUrl);
   backendUrl.protocol = backendUrl.protocol === "https:" ? "wss:" : "ws:";
   backendUrl.search = "";
