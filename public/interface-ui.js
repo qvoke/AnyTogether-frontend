@@ -5591,6 +5591,7 @@ async function start() {
 
   if (state.activeRoomId) {
     refreshActiveRoom();
+    bridgeToSyncEngine();
   }
 
   appendPlaybackDebugEntry("Debug log ready", "Playback events will appear here.");
