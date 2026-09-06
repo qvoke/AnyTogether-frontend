@@ -141,10 +141,12 @@ function getTabClientId() {
 const state = {
   clientId: getTabClientId(),
   connection: null,
+  syncProtocol: false,
   connectionProfileKey: "",
   hasExtension: false,
   currentControl: null,
   currentMediaUrl: "",
+  currentMediaId: null,
   currentMediaReady: false,
   mediaLoadSequence: 0,
   mediaLoadReadySequence: 0,
@@ -695,18 +697,10 @@ function canBroadcastLocalChange() {
 }
 
 function getWsUrl(room, role, name, hasExtension = false) {
-  const params = new URLSearchParams({
-    room,
-    role,
-    name,
-    clientId: state.clientId,
-    hasExtension: hasExtension ? "true" : "false"
-  });
-
   const backendBaseUrl = window.WATCH_TOGETHER_API_BASE_URL || window.location.origin;
-  const backendUrl = new URL("/ws", backendBaseUrl);
+  const backendUrl = new URL(`/api/rooms/${encodeURIComponent(room)}/ws`, backendBaseUrl);
   backendUrl.protocol = backendUrl.protocol === "https:" ? "wss:" : "ws:";
-  backendUrl.search = params.toString();
+  backendUrl.search = "";
   return backendUrl.toString();
 }
 
@@ -1082,10 +1076,7 @@ function requestMediaSourceRefresh(reason) {
   const localRefreshStarted = typeof window.__refreshActiveMediaSource === "function"
     && window.__refreshActiveMediaSource(reason) !== false;
   if (!localRefreshStarted) {
-    sendMessage({
-      type: "media-request",
-      roomId: state.room,
-      clientId: state.clientId,
+    sendUiMediaRequest({
       requestedSourceRefresh: true,
       sourceRefreshReason: reason,
       requestToken: crypto.randomUUID()
@@ -1768,6 +1759,7 @@ function clearBufferingDetectionTimer() {
 }
 
 function reportPlaybackStatus() {
+  if (state.syncProtocol) return;
   if (!state.connection || state.connection.readyState !== WebSocket.OPEN || !elements.player) return;
 
   const recoveringActivePlayback = state.nativeMediaErrorActive && !state.desiredPlaybackPaused;
@@ -2059,14 +2051,22 @@ function sendPlayerIntent(action, payload = {}, options = {}) {
     state.localSeekProtection.actionId = actionId;
   }
   if (action === "load") state.lastAppliedLoadActionId = actionId;
+  const actionMap = {
+    load: { type: "setMedia", url: payload.mediaUrl },
+    play: { type: "play" },
+    pause: { type: "pause" },
+    seek: { type: "seek", positionSec: Math.max(0, Number(payload.currentTime) || 0) }
+  };
+  const mappedAction = actionMap[action];
+  if (!mappedAction) return true;
   const message = {
-    type: "player-intent",
-    action,
-    actionId,
-    roomId: state.room,
-    clientId: state.clientId,
-    baseRevision: state.currentRevision,
-    ...payload
+    type: "action",
+    action: {
+      ...mappedAction,
+      actionId,
+      knownVersion: state.currentRevision,
+      mediaId: state.currentMediaId || null
+    }
   };
 
   const sent = sendMessage(message);
@@ -2210,6 +2210,7 @@ function connectRoom() {
   state.role = elements.roleSelect.value;
   const name = elements.displayName.value.trim() || "Guest";
   state.connectionProfileKey = buildConnectionProfileKey(state.room, state.role, name, state.hasExtension);
+  state.syncProtocol = true;
 
   elements.activeRole.textContent = state.role.charAt(0).toUpperCase() + state.role.slice(1);
   elements.activeRoom.textContent = state.room;
@@ -2237,18 +2238,11 @@ function connectRoom() {
       role: state.role
     });
 
-    sendMessage({
-      type: "join",
-      roomId: state.room,
-      name: elements.displayName.value.trim() || "Guest",
-      role: state.role
-    });
+    sendMessage({ type: "hello" });
 
     flushPendingIntents();
 
-    if (state.role === "guest") {
-      sendMessage({ type: "request-sync" });
-    }
+    sendMessage({ type: "clockPing", clientSendMs: Date.now() });
   });
 
   socket.addEventListener("error", () => {
@@ -2298,6 +2292,32 @@ function connectRoom() {
         scheduleRemoteSnapshot(message.snapshot);
       }
 
+      return;
+    }
+
+    if (message.type === "snapshot") {
+      const syncState = message.state;
+      if (!syncState || typeof syncState.version !== "number") return;
+
+      const playback = syncState.playback || {};
+      const serverTimeMs = Number(message.serverTimeMs) || Date.now();
+      const anchorPositionSec = Math.max(0, Number(playback.anchorPositionSec) || 0);
+      const currentTime = playback.paused === false
+        ? anchorPositionSec + Math.max(0, serverTimeMs - (Number(playback.anchorServerTimeMs) || serverTimeMs)) / 1000
+        : anchorPositionSec;
+      const mediaUrl = typeof syncState.media?.url === "string" ? syncState.media.url : "";
+      const mediaChanged = mediaUrl !== state.currentMediaUrl;
+      state.currentRevision = Math.max(state.currentRevision, syncState.version);
+      state.currentMediaId = syncState.media?.id || null;
+      scheduleRemoteSnapshot({
+        revision: syncState.version,
+        mediaUrl,
+        currentTime,
+        paused: playback.paused !== false,
+        updatedAt: serverTimeMs,
+        lastAction: mediaChanged ? "load" : "seek",
+        lastActionId: null
+      });
       return;
     }
 
@@ -2443,34 +2463,19 @@ function connectRoom() {
 
 function sendQualityRequest(qualityLabel) {
   const requestToken = crypto.randomUUID();
-  sendMessage({
-    type: "media-request",
-    roomId: state.room,
-    clientId: state.clientId,
-    requestedQualityLabel: qualityLabel,
-    requestToken
-  });
+  sendUiMediaRequest({ requestedQualityLabel: qualityLabel, requestToken });
   logEvent("Quality request sent", { qualityLabel, requestToken });
 }
 
 function sendTranslationRequest(translatorId) {
   const requestToken = crypto.randomUUID();
-  sendMessage({
-    type: "media-request",
-    roomId: state.room,
-    clientId: state.clientId,
-    requestedTranslatorId: Number(translatorId),
-    requestToken
-  });
+  sendUiMediaRequest({ requestedTranslatorId: Number(translatorId), requestToken });
   logEvent("Translation request sent", { translatorId: Number(translatorId), requestToken });
 }
 
 function sendMediaRequest(params) {
   const requestToken = params.requestToken || crypto.randomUUID();
-  sendMessage({
-    type: "media-request",
-    roomId: state.room,
-    clientId: state.clientId,
+  sendUiMediaRequest({
     requestedSeasonId: params.requestedSeasonId || null,
     requestedEpisodeId: params.requestedEpisodeId || null,
     requestedPageUrl: params.requestedPageUrl || null,
@@ -2484,6 +2489,19 @@ function sendMediaRequest(params) {
     translatorId: params.requestedTranslatorId,
     qualityLabel: params.requestedQualityLabel,
     requestToken
+  });
+}
+
+function sendUiMediaRequest(payload) {
+  if (typeof window.__sendUiMediaRequest === "function") {
+    return window.__sendUiMediaRequest(payload);
+  }
+
+  return sendMessage({
+    type: "room:media-request",
+    roomId: state.room,
+    clientId: state.clientId,
+    ...payload
   });
 }
 
@@ -2515,13 +2533,6 @@ window.anyTogetherSyncBridge = {
     if (state.connection?.readyState === WebSocket.OPEN && roomMatches) {
       state.role = nextRole;
       state.connectionProfileKey = nextProfileKey;
-      sendMessage({
-        type: "join",
-        roomId: nextRoom,
-        name: nextName,
-        role: nextRole,
-        hasExtension: nextHasExtension
-      });
       return true;
     }
     connectRoom();
@@ -2533,6 +2544,7 @@ window.anyTogetherSyncBridge = {
     if (!forceReload && state.currentMediaUrl === mediaUrl) return true;
     elements.mediaUrl.value = mediaUrl;
     state.pendingInterfaceMediaUrl = mediaUrl;
+    sendPlayerIntent("load", { mediaUrl }, { force: true, suppressMs: 2000 });
     logEvent("Interface media load requested", {
       mediaUrl,
       connected: state.connection?.readyState === WebSocket.OPEN
@@ -3276,7 +3288,7 @@ elements.seekButton.addEventListener("click", () => {
   armUserSeek(targetTime);
   setPlayerCurrentTime(targetTime, "manual-seek", true);
 });
-elements.syncButton.addEventListener("click", () => sendMessage({ type: "request-sync" }));
+elements.syncButton.addEventListener("click", () => sendMessage({ type: "hello" }));
 
 elements.player.addEventListener("play", () => {
   const shouldRemainPaused = state.desiredPlaybackPaused;

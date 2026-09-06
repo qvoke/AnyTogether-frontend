@@ -1054,6 +1054,13 @@ function sendWs(payload) {
   return true;
 }
 
+window.__sendUiMediaRequest = (payload = {}) => sendWs({
+  type: "room:media-request",
+  roomId: state.activeRoomId,
+  clientId,
+  ...payload
+});
+
 function getJoinedRoomIds() {
   return state.joinedRooms.slice();
 }
