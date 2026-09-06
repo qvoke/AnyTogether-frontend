@@ -4896,7 +4896,8 @@ function connectWs() {
   if (state.ws && state.ws.readyState === WebSocket.OPEN) {
     state.ws.close();
   }
-  state.ws = new WebSocket(resolveBackendWsUrl("/ws"));
+  const realtimePath = queryRoom ? `/ws?room=${encodeURIComponent(queryRoom)}` : "/ws";
+  state.ws = new WebSocket(resolveBackendWsUrl(realtimePath));
 
   state.ws.addEventListener("open", () => {
     state.connected = true;
