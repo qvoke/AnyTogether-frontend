@@ -646,7 +646,17 @@ function loadInterfaceMedia(url) {
     return true;
   }
 
-  return Boolean(state.roomId);
+  if (!state.roomId) {
+    return false;
+  }
+
+  const kind = /\.m3u8(?:\?|$)/i.test(sourceUrl) ? "hls" : "mp4";
+  loadSource({
+    id: `interface-${crypto.randomUUID()}`,
+    kind,
+    url: sourceUrl
+  });
+  return true;
 }
 
 function bindPlayerEvents() {
