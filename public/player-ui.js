@@ -34,6 +34,7 @@ const UI = {
 let _isDragging = false;
 let _isVolumeDragging = false;
 let _menuOpen = false;
+let _pendingSeekPosition = null;
 
 // Temporary playback status icons
 let _actionIconTimer = null;
@@ -131,45 +132,40 @@ function bindEvents() {
 
   // Play/Pause
   UI.playBtn.addEventListener('click', () => {
-    if (video.paused) {
-      video.play().catch(() => {});
-      showCenterIcon('play');
-    } else {
-      video.pause();
-      showCenterIcon('pause');
-    }
+    const wasPaused = video.paused;
+    window.anyTogetherSyncBridge?.toggle();
+    showCenterIcon(wasPaused ? 'play' : 'pause');
   });
 
   // Toggle playback from the central video area.
   video.addEventListener('click', () => {
-    if (video.paused) {
-      video.play().catch(() => {});
-      showCenterIcon('play');
-    } else {
-      video.pause();
-      showCenterIcon('pause');
-    }
+    const wasPaused = video.paused;
+    window.anyTogetherSyncBridge?.toggle();
+    showCenterIcon(wasPaused ? 'play' : 'pause');
   });
 
   // Progress bar drag
   UI.progressBar.addEventListener('mousedown', (e) => {
     _isDragging = true;
-    seekFromMouse(e);
+    previewSeekFromMouse(e);
     document.addEventListener('mousemove', onDrag);
     document.addEventListener('mouseup', onEnd);
   });
-  function onDrag(e) { if (_isDragging) { seekFromMouse(e); UI.progressBar.classList.add('seeking'); } }
+  function onDrag(e) { if (_isDragging) { previewSeekFromMouse(e); UI.progressBar.classList.add('seeking'); } }
   function onEnd() {
     _isDragging = false;
     UI.progressBar.classList.remove('seeking');
     document.removeEventListener('mousemove', onDrag);
     document.removeEventListener('mouseup', onEnd);
+    const position = _pendingSeekPosition;
+    _pendingSeekPosition = null;
+    if (Number.isFinite(position)) window.anyTogetherSyncBridge?.seek(position);
   }
-  function seekFromMouse(e) {
+  function previewSeekFromMouse(e) {
     const rect = UI.progressBar.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     setProgressVisual(pct);
-    if (video.duration) seekVideo(pct * video.duration);
+    _pendingSeekPosition = video.duration ? pct * video.duration : null;
   }
 
   // Volume
@@ -193,11 +189,34 @@ function bindEvents() {
   });
 
   UI.skipBackBtn.addEventListener('click', () => {
-    seekVideo(Math.max(0, (video.currentTime || 0) - 10));
+    window.anyTogetherSyncBridge?.seekBy(-5);
   });
   UI.skipForwardBtn.addEventListener('click', () => {
-    const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
-    seekVideo(Math.min(duration, (video.currentTime || 0) + 10));
+    window.anyTogetherSyncBridge?.seekBy(5);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isEditableTarget(event.target)) {
+      return;
+    }
+    if (event.code === 'Space') {
+      event.preventDefault();
+      window.anyTogetherSyncBridge?.toggle();
+    } else if (event.code === 'ArrowLeft') {
+      event.preventDefault();
+      window.anyTogetherSyncBridge?.seekBy(-5);
+    } else if (event.code === 'ArrowRight') {
+      event.preventDefault();
+      window.anyTogetherSyncBridge?.seekBy(5);
+    }
+  });
+
+  window.addEventListener('anytogether:playback-activation', (event) => {
+    const activationNeeded = event.detail?.needed === true;
+    UI.playBtn.classList.toggle('activation-needed', activationNeeded);
+    UI.playBtn.title = activationNeeded ? 'Enable playback with sound' : 'Play/Pause';
+    UI.playBtn.setAttribute('aria-label', UI.playBtn.title);
+    updatePlayBtn();
   });
 
   // Settings
@@ -243,7 +262,8 @@ function bindEvents() {
     if (UI.centerSpinner) UI.centerSpinner.classList.add('visible');
   });
   video.addEventListener('canplay', () => {
-    if (UI.centerSpinner) UI.centerSpinner.classList.remove('visible');
+    const syncInfo = window.__getPlaybackSyncInfo?.();
+    if (UI.centerSpinner && syncInfo?.buffering !== true) UI.centerSpinner.classList.remove('visible');
   });
   video.addEventListener('playing', () => {
     if (UI.centerSpinner) UI.centerSpinner.classList.remove('visible');
@@ -265,11 +285,13 @@ function bindEvents() {
   });
 }
 
-function seekVideo(targetTime) {
-  window.dispatchEvent(new CustomEvent('anytogether:user-seek', {
-    detail: { currentTime: targetTime }
-  }));
-  video.currentTime = targetTime;
+function isEditableTarget(target) {
+  return target instanceof HTMLElement && (
+    target.isContentEditable ||
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT'
+  );
 }
 
 // ========== Temporary center icon ==========
@@ -347,7 +369,9 @@ function updateVolumeIcon() {
 
 function updatePlayBtn() {
   if (!UI.playBtn) return;
-  UI.playBtn.innerHTML = video.paused
+  const syncInfo = window.__getPlaybackSyncInfo?.();
+  const paused = syncInfo?.active ? syncInfo.authoritativePaused : video.paused;
+  UI.playBtn.innerHTML = paused
     ? '<svg viewBox="0 0 24 24" width="20" height="20"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>'
     : '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="6" y="4" width="4" height="16" fill="currentColor"/><rect x="14" y="4" width="4" height="16" fill="currentColor"/></svg>';
 }
