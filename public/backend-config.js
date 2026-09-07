@@ -69,6 +69,7 @@
     return url.href;
   }
 
+  globalObject.WATCH_TOGETHER_API_BASE_URL = getBaseUrl();
   globalObject.AnyTogetherBackend = Object.freeze({
     getBaseUrl,
     getDefaultBaseUrl,
