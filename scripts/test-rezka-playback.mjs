@@ -50,9 +50,12 @@ try {
   await page.goto(roomUrl, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => Boolean(window.anyTogetherSyncBridge));
 
-  const searchInput = page.locator("[data-topbar-search-input]");
-  await searchInput.fill(sourcePageUrl);
-  await searchInput.press("Enter");
+  await page.evaluate(({ pageUrl, roomId }) => {
+    window.postMessage({
+      type: "WT_RESOLVE_PAGE_URL",
+      payload: { pageUrl, roomId }
+    }, "*");
+  }, { pageUrl: sourcePageUrl, roomId: roomCode });
 
   try {
     await page.waitForFunction(
