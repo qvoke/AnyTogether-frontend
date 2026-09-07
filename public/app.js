@@ -642,7 +642,7 @@ function loadInterfaceMedia(url) {
   }
 
   const media = state.roomState?.media;
-  if (media?.url === sourceUrl) {
+  if (media?.url === sourceUrl && state.sourceId) {
     return true;
   }
 
@@ -650,6 +650,7 @@ function loadInterfaceMedia(url) {
     return false;
   }
 
+  sendAction({ type: "setMedia", url: sourceUrl });
   const kind = /\.m3u8(?:\?|$)/i.test(sourceUrl) ? "hls" : "mp4";
   loadSource({
     id: `interface-${crypto.randomUUID()}`,
