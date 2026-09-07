@@ -4642,9 +4642,12 @@ function applyMediaPayload(payload, shouldBroadcast) {
 
 function getEpisodeTargetForRequest(targetEpisode) {
   if (!targetEpisode) return null;
+  const seasonId = Number(targetEpisode.seasonId);
+  const episodeId = Number(targetEpisode.episodeId);
+  if (!Number.isFinite(seasonId) || !Number.isFinite(episodeId)) return null;
   return {
-    seasonId: targetEpisode.seasonId,
-    episodeId: targetEpisode.episodeId,
+    seasonId,
+    episodeId,
     title: targetEpisode.title || null,
     pageUrl: targetEpisode.pageUrl || targetEpisode.sourcePageUrl || null
   };
@@ -4654,20 +4657,26 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
   const roomId = state.activeRoomId;
   const roomState = roomId ? getRoomState(roomId) : null;
   const seriesContext = roomState?.currentMedia?.seriesContext || null;
-  const pageUrl = overrides.pageUrl || targetEpisode.pageUrl || pickResolverPageUrl(
+  const activeSeason = getActiveSeason();
+  const activeEpisodes = getEpisodesForSeason(activeSeason, seriesContext);
+  const fallbackEpisode = activeEpisodes.find((episode) =>
+    Number.isFinite(Number(episode?.seasonId)) && Number.isFinite(Number(episode?.episodeId))
+  ) || null;
+  const resolvedTargetEpisode = getEpisodeTargetForRequest(targetEpisode) ? targetEpisode : fallbackEpisode;
+  const pageUrl = overrides.pageUrl || resolvedTargetEpisode?.pageUrl || pickResolverPageUrl(
     roomState?.currentMedia?.pageUrl,
     roomState?.currentMedia?.sourcePageUrl,
     seriesContext?.resolver?.pageUrl,
     roomState?.currentMedia?.mediaUrl
   );
 
-  if (!roomId || !seriesContext) {
+  if (!roomId || !seriesContext || !resolvedTargetEpisode) {
     setSearchHint("Load a series before switching episodes.", true);
     return;
   }
 
   // Clear the load guards so the newly requested URL is not ignored.
-  setPendingEpisodeSelection(roomState, targetEpisode);
+  setPendingEpisodeSelection(roomState, resolvedTargetEpisode);
   _lastLoadedMediaKey = "";
   _lastLoadBlockedUntil = 0;
 
@@ -4675,7 +4684,7 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
     pageUrl,
     roomId,
     seriesContext,
-    targetEpisode: getEpisodeTargetForRequest(targetEpisode)
+    targetEpisode: getEpisodeTargetForRequest(resolvedTargetEpisode)
   };
 
   if (overrides.translatorId != null) {
@@ -4702,7 +4711,7 @@ function requestEpisodeResolution(targetEpisode, overrides = {}) {
     "*"
   );
 
-  setSearchHint(`Loading episode: S${targetEpisode.seasonId} E${targetEpisode.episodeId}`);
+  setSearchHint(`Loading episode: S${resolvedTargetEpisode.seasonId} E${resolvedTargetEpisode.episodeId}`);
 }
 
 window.__refreshActiveMediaSource = function(reason = "playback-source-error") {

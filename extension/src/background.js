@@ -1592,14 +1592,29 @@ async function resolvePageToMedia(pageUrl, hostTabId, statusPrefix, targetEpisod
       sendStatus(hostTabId, "Series context not found on page");
     }
 
-    const resolution = await resolveMediaViaProfile(tabId, currentPageUrl, profile, seriesContext, targetEpisode, hostTabId, mediaCapture);
+    const fallbackEpisode = Array.isArray(seriesContext?.episodes)
+      ? seriesContext.episodes.find((episode) =>
+        Number.isFinite(Number(episode?.seasonId)) && Number.isFinite(Number(episode?.episodeId))
+      )
+      : null;
+    const normalizedTargetEpisode = targetEpisode &&
+      Number.isFinite(Number(targetEpisode.seasonId)) &&
+      Number.isFinite(Number(targetEpisode.episodeId))
+      ? {
+          ...targetEpisode,
+          seasonId: Number(targetEpisode.seasonId),
+          episodeId: Number(targetEpisode.episodeId)
+        }
+      : fallbackEpisode;
+
+    const resolution = await resolveMediaViaProfile(tabId, currentPageUrl, profile, seriesContext, normalizedTargetEpisode, hostTabId, mediaCapture);
     if (!resolution?.mediaUrl) {
       return null;
     }
 
     let mediaUrl = resolution.mediaUrl;
     const resolvedSeriesContext = resolution.seriesContext || seriesContext;
-    sendStatus(hostTabId, targetEpisode ? "Media URL captured after episode switch" : "Media URL captured from network");
+    sendStatus(hostTabId, normalizedTargetEpisode ? "Media URL captured after episode switch" : "Media URL captured from network");
 
     let finalMediaUrl = mediaUrl;
     let finalMasterUrl = null;

@@ -35,11 +35,6 @@ const context = await chromium.launchPersistentContext(profileDirectory, {
 });
 
 try {
-  const sourcePage = await context.newPage();
-  sourcePage.on("console", (message) => console.log(`[source:${message.type()}] ${message.text()}`));
-  sourcePage.on("pageerror", (error) => console.error(`[source:error] ${error.message}`));
-  await sourcePage.goto(sourcePageUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
-
   const page = await context.newPage();
   console.log("Loaded extension workers:", context.serviceWorkers().map((worker) => worker.url()));
   page.on("console", (message) => console.log(`[browser:${message.type()}] ${message.text()}`));
@@ -86,31 +81,52 @@ try {
     throw error;
   }
 
-  await page.locator("[data-current-room-shell] #player").evaluate((video) => video.play().catch(() => {}));
-  const playback = await page.waitForFunction(
-    () => {
+  await page.evaluate(() => window.anyTogetherSyncBridge.play());
+  let playback;
+  try {
+    playback = await page.waitForFunction(
+      () => {
+        const video = document.querySelector("[data-current-room-shell] #player");
+        if (!video) return null;
+        const durationReady = Number.isFinite(video.duration) && video.duration > 0;
+        const liveReady = video.duration === Infinity && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+        const playing = video.currentTime > 0;
+        return playing && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && (durationReady || liveReady)
+          ? {
+              currentTime: video.currentTime,
+              duration: video.duration,
+              readyState: video.readyState,
+              currentSrc: video.currentSrc || video.src
+            }
+          : null;
+      },
+      null,
+      { timeout: timeoutMs }
+    );
+  } catch (error) {
+    console.error("Playback diagnostic:", await page.evaluate(() => {
       const video = document.querySelector("[data-current-room-shell] #player");
-      if (!video) return null;
-      const durationReady = Number.isFinite(video.duration) && video.duration > 0;
-      const liveReady = video.duration === Infinity && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
-      const playing = video.currentTime > 0;
-      return playing && (durationReady || liveReady)
-        ? {
-            currentTime: video.currentTime,
-            duration: video.duration,
-            readyState: video.readyState,
-            currentSrc: video.currentSrc || video.src
-          }
-        : null;
-    },
-    null,
-    { timeout: timeoutMs }
-  );
+      return {
+        src: video?.currentSrc || video?.src || null,
+        readyState: video?.readyState ?? null,
+        networkState: video?.networkState ?? null,
+        currentTime: video?.currentTime ?? null,
+        duration: video?.duration ?? null,
+        error: video?.error ? {
+          code: video.error.code,
+          message: video.error.message
+        } : null,
+        debug: document.querySelector("#playbackDebugLog")?.textContent?.slice(-3000) || null
+      };
+    }));
+    throw error;
+  }
 
-  assert.ok(playback?.currentSrc, "The player has no media source after 20 seconds");
-  assert.ok(playback.currentTime > 0, `The player stayed at 00:00: ${JSON.stringify(playback)}`);
-  assert.ok(playback.readyState >= 2, `The player did not reach playable state: ${JSON.stringify(playback)}`);
-  console.log(JSON.stringify({ roomCode, sourcePageUrl, playback }, null, 2));
+  const playbackData = await playback.jsonValue();
+  assert.ok(playbackData?.currentSrc, "The player has no media source after 20 seconds");
+  assert.ok(playbackData.currentTime > 0, `The player stayed at 00:00: ${JSON.stringify(playbackData)}`);
+  assert.ok(playbackData.readyState >= 2, `The player did not reach playable state: ${JSON.stringify(playbackData)}`);
+  console.log(JSON.stringify({ roomCode, sourcePageUrl, playback: playbackData }, null, 2));
 } finally {
   await context.close();
   await fs.rm(profileDirectory, { recursive: true, force: true });

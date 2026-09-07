@@ -1,5 +1,7 @@
 import { getRelativeSeekPosition } from "./playback-policy.js";
 
+window.__loadAnyTogetherHls ??= () => import("hls.js");
+
 const elements = {
   activeRoom: document.getElementById("activeRoom"),
   connectionState: document.getElementById("connectionState"),
