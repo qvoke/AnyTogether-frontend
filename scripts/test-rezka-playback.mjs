@@ -11,7 +11,6 @@ const sourcePageUrl = "https://rezka.ag/series/drama/68-gannibal-2013-latest.htm
 const timeoutMs = 20_000;
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extensionPath = path.join(projectRoot, "extension");
-const chromePath = process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 
 const response = await fetch(`${backendUrl}/api/rooms`, {
   method: "POST",
@@ -25,7 +24,6 @@ assert.match(String(roomCode || ""), /^[A-Z0-9]{6}$/, "Backend returned an inval
 
 const profileDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "anytogether-rezka-"));
 const context = await chromium.launchPersistentContext(profileDirectory, {
-  executablePath: chromePath,
   headless: false,
   ignoreDefaultArgs: ["--disable-extensions"],
   viewport: { width: 1440, height: 1000 },
