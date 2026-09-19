@@ -15,10 +15,29 @@ const elements = {
 const CLOCK_PING_INTERVAL_MS = 10_000;
 const RECONNECT_DELAY_MS = 1_200;
 const PERIODIC_SYNC_INTERVAL_MS = 3_000;
+const PARTICIPANT_STATUS_INTERVAL_MS = 500;
 const HARD_SYNC_THRESHOLD_SEC = 0.15;
 const SOFT_SYNC_THRESHOLD_SEC = 0.04;
 const DIAGNOSTIC_STORAGE_KEY = "anytogether:sync-diagnostics";
-const MAX_DIAGNOSTIC_ENTRIES = 300;
+const MAX_DIAGNOSTIC_ENTRIES = 5_000;
+const IS_RELOAD_NAVIGATION = performance.getEntriesByType("navigation")[0]?.type === "reload";
+const RELOAD_PLAYBACK_STORAGE_KEY = "anytogether:reload-playback";
+
+function readReloadPlaybackSnapshot() {
+  if (!IS_RELOAD_NAVIGATION) {
+    return null;
+  }
+  try {
+    const snapshot = JSON.parse(sessionStorage.getItem(RELOAD_PLAYBACK_STORAGE_KEY) || "null");
+    return Number.isFinite(snapshot?.positionSec) && snapshot.positionSec >= 0
+      ? snapshot
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const reloadPlaybackSnapshot = readReloadPlaybackSnapshot();
 
 const state = {
   clientId: getClientId(),
@@ -29,8 +48,16 @@ const state = {
   lastHlsRecoveryAt: 0,
   lastSyncErrorMs: 0,
   playbackBlocked: false,
+  reloadActivationRequired: IS_RELOAD_NAVIGATION,
+  reloadPositionSec: reloadPlaybackSnapshot?.positionSec ?? null,
+  reloadMediaId: reloadPlaybackSnapshot?.mediaId || null,
+  reloadPositionApplied: false,
+  reloadPauseSent: false,
+  reloadPositionSyncSent: false,
   reconnectTimer: null,
   pendingSeek: null,
+  syncSeekPending: false,
+  syncSeekTimer: null,
   resetRateTimer: null,
   roundTripMs: null,
   roomId: null,
@@ -104,8 +131,8 @@ function recordPlaybackEvent(type, player) {
     muted: player.muted,
     volume: player.volume
   });
-  if (state.playbackEvents.length > 500) {
-    state.playbackEvents.splice(0, state.playbackEvents.length - 500);
+  if (state.playbackEvents.length > 5_000) {
+    state.playbackEvents.splice(0, state.playbackEvents.length - 5_000);
   }
 }
 
@@ -186,7 +213,12 @@ function getCurrentSyncErrorSec() {
   if (!player || !roomState?.media || player.readyState < HTMLMediaElement.HAVE_METADATA) {
     return 0;
   }
-  const expectedPosition = clampPosition(getPositionAt(roomState, estimateServerNow()), player.duration);
+  const reloadPosition = state.reloadActivationRequired &&
+    state.reloadMediaId === roomState.media?.id &&
+    Number.isFinite(state.reloadPositionSec)
+    ? state.reloadPositionSec
+    : getPositionAt(roomState, estimateServerNow());
+  const expectedPosition = clampPosition(reloadPosition, player.duration);
   return expectedPosition - player.currentTime;
 }
 
@@ -204,12 +236,25 @@ function getPlaybackSyncInfo() {
   );
   return {
     active: Boolean(roomState?.media),
+    activationNeeded: state.playbackBlocked,
     authoritativePaused: roomState?.playback?.paused ?? true,
     buffering,
     offsetMs: errorMs,
     playbackState: buffering ? "loading" : player?.paused ? "paused" : "playing",
     version: roomState?.version ?? null
   };
+}
+
+function publishPlaybackStatus() {
+  const syncInfo = getPlaybackSyncInfo();
+  window.dispatchEvent(new CustomEvent("anytogether:playback-status", {
+    detail: {
+      buffering: syncInfo.buffering,
+      offsetMs: syncInfo.offsetMs,
+      playbackState: syncInfo.playbackState,
+      version: syncInfo.version
+    }
+  }));
 }
 
 function isSocketOpen() {
@@ -413,25 +458,62 @@ function synchronizePlayer(reason) {
   if (!player || !roomState?.media || player.readyState < HTMLMediaElement.HAVE_METADATA) {
     return;
   }
-  const expectedPosition = clampPosition(getPositionAt(roomState, estimateServerNow()), player.duration);
+  const reloadPosition = state.reloadActivationRequired &&
+    state.reloadMediaId === roomState.media?.id &&
+    Number.isFinite(state.reloadPositionSec)
+    ? state.reloadPositionSec
+    : getPositionAt(roomState, estimateServerNow());
+  const expectedPosition = clampPosition(reloadPosition, player.duration);
   const error = expectedPosition - player.currentTime;
   const absoluteError = Math.abs(error);
   state.lastSyncErrorMs = Math.round(absoluteError * 1_000);
-  if (roomState.playback.paused) {
+
+  if (state.reloadActivationRequired) {
+    if (!roomState.playback.paused) {
+      if (!state.reloadPauseSent && sendAction({ type: "pause" })) {
+        state.reloadPauseSent = true;
+      }
+    } else if (
+      state.reloadMediaId === roomState.media?.id &&
+      Number.isFinite(state.reloadPositionSec) &&
+      !state.reloadPositionSyncSent
+    ) {
+      if (sendAction({ type: "seek", positionSec: state.reloadPositionSec })) {
+        state.reloadPositionSyncSent = true;
+      }
+    }
+    if (!state.reloadPositionApplied) {
+      state.reloadPositionApplied = true;
+      if (absoluteError > SOFT_SYNC_THRESHOLD_SEC && applySynchronizedSeek(player, expectedPosition, reason)) {
+        return;
+      }
+    }
     if (!player.paused) {
       player.pause();
-    }
-    if (absoluteError > SOFT_SYNC_THRESHOLD_SEC) {
-      recordPlaybackEvent(`sync-seek:${reason}`, player);
-      player.currentTime = expectedPosition;
     }
     player.playbackRate = 1;
     return;
   }
 
-  if (absoluteError > HARD_SYNC_THRESHOLD_SEC || player.paused) {
-    recordPlaybackEvent(`sync-seek:${reason}`, player);
-    player.currentTime = expectedPosition;
+  if (roomState.playback.paused) {
+    if (!player.paused) {
+      player.pause();
+    }
+    if (absoluteError > SOFT_SYNC_THRESHOLD_SEC) {
+      applySynchronizedSeek(player, expectedPosition, reason);
+    }
+    player.playbackRate = 1;
+    return;
+  }
+
+  if (state.playbackBlocked && player.paused) {
+    return;
+  }
+
+  if (absoluteError > HARD_SYNC_THRESHOLD_SEC) {
+    if (applySynchronizedSeek(player, expectedPosition, reason)) {
+      return;
+    }
   } else if (absoluteError > SOFT_SYNC_THRESHOLD_SEC) {
     recordPlaybackEvent(`sync-rate:${reason}`, player);
     player.playbackRate = error > 0 ? 1.04 : 0.96;
@@ -439,6 +521,30 @@ function synchronizePlayer(reason) {
   }
 
   requestAuthoritativePlayback(player);
+}
+
+function applySynchronizedSeek(player, position, reason) {
+  if (state.syncSeekPending || player.seeking) {
+    return false;
+  }
+  state.syncSeekPending = true;
+  recordPlaybackEvent(`sync-seek:${reason}`, player);
+  try {
+    player.currentTime = position;
+  } catch {
+    clearSynchronizedSeek();
+    return false;
+  }
+  state.syncSeekTimer = window.setTimeout(clearSynchronizedSeek, 1_000);
+  return true;
+}
+
+function clearSynchronizedSeek() {
+  state.syncSeekPending = false;
+  if (state.syncSeekTimer !== null) {
+    window.clearTimeout(state.syncSeekTimer);
+    state.syncSeekTimer = null;
+  }
 }
 
 function resetPlaybackRate(player) {
@@ -454,15 +560,60 @@ function resetPlaybackRate(player) {
 function requestAuthoritativePlayback(player) {
   if (
     state.playbackBlocked ||
+    state.syncSeekPending ||
     !player.paused ||
     player.ended
   ) {
     return;
   }
-  void player.play().catch(() => {
-    setPlaybackBlocked(true);
-    logSyncEvent("Playback needs local activation", "Click the player once to allow audio playback.");
+  void player.play().catch((error) => {
+    recordPlaybackEvent("play-rejected", player);
+    const errorName = error?.name || "UnknownError";
+    const isAutoplayRejection = errorName === "NotAllowedError";
+    logSyncEvent("Playback play() error", {
+      name: errorName,
+      message: error?.message || null,
+      muted: player.muted,
+      volume: player.volume,
+      paused: player.paused,
+      readyState: player.readyState,
+      networkState: player.networkState
+    });
+    if (!isAutoplayRejection || player.error?.code || player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      return;
+    }
+    player.muted = true;
+    void player.play().then(() => {
+      setPlaybackBlocked(true);
+      recordPlaybackEvent("playing-muted", player);
+      logSyncEvent("Playback continued muted", "A local gesture is required to enable audio.");
+    }).catch(() => {
+      setPlaybackBlocked(true);
+      logSyncEvent("Playback needs local activation", "The browser rejected autoplay with sound and muted playback.");
+    });
   });
+}
+
+function activateAudioFromGesture(player) {
+  if (!player) {
+    return false;
+  }
+  const wasBlocked = state.playbackBlocked;
+  setPlaybackBlocked(false);
+  if (wasBlocked && player.muted) {
+    player.muted = false;
+  }
+  return true;
+}
+
+function activatePlaybackFromGesture(player) {
+  if (!activateAudioFromGesture(player)) {
+    return false;
+  }
+  state.reloadActivationRequired = false;
+  state.reloadPositionApplied = true;
+  requestAuthoritativePlayback(player);
+  return true;
 }
 
 function unloadSource() {
@@ -479,6 +630,7 @@ function unloadSource() {
   state.hls = null;
   state.lastHlsRecoveryAt = 0;
   state.pendingSeek = null;
+  clearSynchronizedSeek();
   state.sourceId = null;
   if (!player) {
     return;
@@ -501,6 +653,9 @@ function loadSource(media) {
 
   player.style.display = "block";
   state.sourceId = media.id;
+  if (state.reloadActivationRequired && state.reloadMediaId === media.id) {
+    state.reloadPositionSec = Math.max(0, Number(state.reloadPositionSec) || 0);
+  }
   const sourceGeneration = state.sourceGeneration;
   setPlaybackBlocked(false);
   if (elements.mediaUrl) {
@@ -676,28 +831,36 @@ function bindPlayerEvents() {
       return;
     }
     synchronizePlayer("metadata");
+    publishPlaybackStatus();
   });
   player.addEventListener("canplay", () => {
     synchronizePlayer("canplay");
+    publishPlaybackStatus();
   });
   player.addEventListener("waiting", () => {
     recordPlaybackEvent("waiting", player);
+    publishPlaybackStatus();
   });
   player.addEventListener("playing", () => {
+    setPlaybackBlocked(false);
     recordPlaybackEvent("playing", player);
+    publishPlaybackStatus();
   });
   player.addEventListener("seeking", () => {
     recordPlaybackEvent("seeking", player);
   });
   player.addEventListener("seeked", () => {
     recordPlaybackEvent("seeked", player);
+    clearSynchronizedSeek();
     synchronizePlayer("seeked");
   });
   player.addEventListener("play", () => {
     setPlaybackState();
+    publishPlaybackStatus();
   });
   player.addEventListener("pause", () => {
     setPlaybackState();
+    publishPlaybackStatus();
   });
   player.addEventListener("error", () => {
     const details = {
@@ -736,6 +899,7 @@ window.anyTogetherSyncBridge = {
     return loadInterfaceMedia(url);
   },
   play() {
+    state.reloadActivationRequired = false;
     setPlaybackBlocked(false);
     return sendAction({ type: "play" });
   },
@@ -743,10 +907,22 @@ window.anyTogetherSyncBridge = {
     return sendAction({ type: "pause" });
   },
   toggle() {
-    if (!state.roomState?.media) {
+    const roomState = state.roomState;
+    if (!roomState?.media) {
       return false;
     }
-    return sendAction({ type: state.roomState.playback.paused ? "play" : "pause" });
+
+    const localPlaybackNeedsActivation = Boolean(
+      elements.player?.paused || (state.playbackBlocked && elements.player?.muted)
+    );
+    if (localPlaybackNeedsActivation) {
+      activatePlaybackFromGesture(elements.player);
+      if (!roomState.playback.paused) {
+        return { type: "activate" };
+      }
+    }
+    const actionType = roomState.playback.paused ? "play" : "pause";
+    return sendAction({ type: actionType }) ? { type: actionType } : false;
   },
   seekBy(deltaSec) {
     if (!state.roomState?.media) {
@@ -787,7 +963,21 @@ window.anyTogetherSyncBridge = {
   }
 };
 
+window.addEventListener("beforeunload", () => {
+  const player = elements.player;
+  if (!state.roomId || !state.sourceId || !player || !Number.isFinite(player.currentTime)) {
+    return;
+  }
+  try {
+    sessionStorage.setItem(RELOAD_PLAYBACK_STORAGE_KEY, JSON.stringify({
+      mediaId: state.sourceId,
+      positionSec: Math.max(0, player.currentTime)
+    }));
+  } catch {}
+});
+
 window.__anyTogetherRequestAutoplay = requestAutoplay;
+window.__anyTogetherActivateAudio = () => activateAudioFromGesture(elements.player);
 window.__sendMediaRequest = sendMediaRequest;
 window.__sendQualityRequest = (qualityLabel) => sendMediaRequest({ requestedQualityLabel: qualityLabel });
 window.__sendTranslationRequest = (translatorId) => sendMediaRequest({ requestedTranslatorId: Number(translatorId) });
@@ -852,3 +1042,4 @@ window.setInterval(() => {
   }
 }, CLOCK_PING_INTERVAL_MS);
 window.setInterval(() => synchronizePlayer("periodic"), PERIODIC_SYNC_INTERVAL_MS);
+window.setInterval(publishPlaybackStatus, PARTICIPANT_STATUS_INTERVAL_MS);

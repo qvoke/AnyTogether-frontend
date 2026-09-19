@@ -1,6 +1,7 @@
 const SAMPLE_INTERVAL_MS = 1_000;
-const MAX_ITEMS = 1_000;
-const REPORT_VERSION = 11;
+const MAX_ITEMS = 10_000;
+const REPORT_VERSION = 12;
+const REPORT_STORAGE_KEY = "anytogether:diagnostics-report";
 const OMITTED_DIAGNOSTIC_TYPES = new Set(["clock", "delivery", "sync"]);
 const SAMPLE_FIELDS = [
   "elapsedMs",
@@ -31,11 +32,17 @@ const SAMPLE_FLAGS = {
 const PLAYBACK_EVENT_FIELDS = ["elapsedMs", "type", "positionMs", "readyState", "flags"];
 const PLAYBACK_EVENT_FLAGS = { paused: 1, muted: 2 };
 const PAGE_EVENT_FIELDS = ["elapsedMs", "type", "visibilityState", "hidden", "hasFocus"];
+const PARTICIPANT_STATUS_FIELDS = ["elapsedMs", "source", "clientId", "buffering", "offsetMs", "playbackState", "version"];
+const PARTICIPANT_STATUS_HEARTBEAT_MS = 2_000;
+const DIAGNOSTICS_ENABLED = ["1", "true", "yes"].includes(
+  new URLSearchParams(window.location.search).get("diagnostics")?.toLowerCase()
+);
 
-if (import.meta.env.DEV) {
+  let reportWasRestored = false;
   let report = createReport();
   let diagnosticKeys = createItemKeys(report.diagnostics);
   let playbackEventKeys = createItemKeys(report.playbackEvents);
+  let participantStatusKeys = new Map();
   let statusElement = null;
 
   function redactUrl(value) {
@@ -63,7 +70,37 @@ if (import.meta.env.DEV) {
     return value;
   }
 
+  function restoreReport() {
+    try {
+      const stored = sessionStorage.getItem(REPORT_STORAGE_KEY);
+      if (!stored) {
+        return null;
+      }
+      const parsed = JSON.parse(stored);
+      return parsed?.version === REPORT_VERSION && typeof parsed.runId === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function persistReport() {
+    try {
+      sessionStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(report));
+    } catch {}
+  }
+
+  function clearPersistedReport() {
+    try {
+      sessionStorage.removeItem(REPORT_STORAGE_KEY);
+    } catch {}
+  }
+
   function createReport() {
+    const restored = restoreReport();
+    if (restored) {
+      reportWasRestored = true;
+      return restored;
+    }
     return {
       version: REPORT_VERSION,
       runId: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -83,6 +120,8 @@ if (import.meta.env.DEV) {
       pageEventFields: PAGE_EVENT_FIELDS,
       pageEvents: [],
       diagnostics: [],
+      participantStatusFields: PARTICIPANT_STATUS_FIELDS,
+      participantStatuses: [],
       lifecycle: [],
       messages: [],
       errors: []
@@ -259,12 +298,16 @@ if (import.meta.env.DEV) {
     mergeDiagnostics(window.__getSyncDiagnostics?.());
     mergePlaybackEvents(window.__getPlaybackEvents?.());
     updateStatus();
+    persistReport();
   }
 
   function resetReport(reason) {
+    clearPersistedReport();
+    reportWasRestored = false;
     report = createReport();
     diagnosticKeys = new Set();
     playbackEventKeys = new Set();
+    participantStatusKeys = new Map();
     append(report.lifecycle, [0, reason]);
     collectSample();
   }
@@ -303,7 +346,11 @@ if (import.meta.env.DEV) {
       return;
     }
     const elapsedSec = Math.floor(elapsedMs() / 1_000);
-    statusElement.textContent = `${elapsedSec}s · ${report.diagnostics.length} events · ${report.playbackEvents.length} media`;
+    const hours = Math.floor(elapsedSec / 3600);
+    const minutes = Math.floor((elapsedSec % 3600) / 60);
+    const seconds = elapsedSec % 60;
+    const timer = [hours, minutes, seconds].map((value) => String(value).padStart(2, "0")).join(":");
+    statusElement.textContent = `${timer} · ${report.diagnostics.length} events · ${report.playbackEvents.length} media`;
   }
 
   function createButton(label, action) {
@@ -316,6 +363,19 @@ if (import.meta.env.DEV) {
   }
 
   function installToolbar() {
+    const existingStatus = document.getElementById("diagnosticsStatus");
+    const existingButton = document.getElementById("diagnosticsDownloadButton");
+    if (!DIAGNOSTICS_ENABLED) {
+      existingStatus?.closest(".diagnostics-controls")?.remove();
+      return;
+    }
+    if (existingStatus && existingButton) {
+      statusElement = existingStatus;
+      existingButton.addEventListener("click", downloadReport);
+      updateStatus();
+      return;
+    }
+
     const toolbar = document.createElement("aside");
     toolbar.setAttribute("aria-label", "Development diagnostics");
     toolbar.style.cssText = "position:fixed;right:10px;bottom:10px;z-index:2147483647;display:flex;align-items:center;gap:6px;padding:7px;border:1px solid #334155;border-radius:9px;background:rgba(15,23,42,.94);box-shadow:0 6px 24px rgba(0,0,0,.35);color:#cbd5e1";
@@ -323,8 +383,7 @@ if (import.meta.env.DEV) {
     statusElement.style.cssText = "padding:0 4px;font:11px/1.2 system-ui;white-space:nowrap";
     toolbar.append(
       statusElement,
-      createButton("Download + new log", downloadReport),
-      createButton("New log", () => resetReport("manual-reset"))
+      createButton("Download log", downloadReport)
     );
     document.body.appendChild(toolbar);
     updateStatus();
@@ -373,10 +432,38 @@ if (import.meta.env.DEV) {
     });
   }
 
-  append(report.lifecycle, [elapsedMs(), "page-load"]);
+  function collectParticipantStatus(event, source) {
+    const detail = event.detail || {};
+    const at = Date.now();
+    const clientId = detail.clientId || source;
+    const offsetMs = Number.isFinite(detail.offsetMs) ? Math.max(0, Math.round(detail.offsetMs)) : null;
+    const signature = JSON.stringify([
+      source,
+      clientId,
+      detail.buffering === true,
+      detail.playbackState || null,
+      detail.version ?? null
+    ]);
+    const previous = participantStatusKeys.get(signature);
+    if (previous !== undefined && at - previous < PARTICIPANT_STATUS_HEARTBEAT_MS) return;
+    participantStatusKeys.set(signature, at);
+    append(report.participantStatuses, [
+      elapsedMs(at),
+      source,
+      detail.clientId || null,
+      detail.buffering === true ? 1 : 0,
+      offsetMs,
+      detail.playbackState || null,
+      detail.version ?? null
+    ]);
+  }
+
+  append(report.lifecycle, [elapsedMs(), reportWasRestored ? "page-reload" : "page-load"]);
   window.addEventListener("message", collectMessage);
   window.addEventListener("anytogether:action-sent", collectAction);
   window.addEventListener("anytogether:hls-fragment", collectHlsFragment);
+  window.addEventListener("anytogether:playback-status", (event) => collectParticipantStatus(event, "local"));
+  window.addEventListener("anytogether:remote-playback-status", (event) => collectParticipantStatus(event, "remote"));
   window.addEventListener("error", collectError);
   window.addEventListener("unhandledrejection", collectRejection);
   document.addEventListener("visibilitychange", () => collectPageEvent("visibilitychange"));
@@ -384,6 +471,7 @@ if (import.meta.env.DEV) {
   window.addEventListener("blur", () => collectPageEvent("blur"));
   window.addEventListener("pageshow", () => collectPageEvent("pageshow"));
   window.addEventListener("pagehide", () => collectPageEvent("pagehide"));
+  window.addEventListener("pagehide", persistReport);
   window.addEventListener("keydown", (event) => {
     if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "l") {
       event.preventDefault();
@@ -401,4 +489,3 @@ if (import.meta.env.DEV) {
   installToolbar();
   collectSample();
   window.setInterval(collectSample, SAMPLE_INTERVAL_MS);
-}

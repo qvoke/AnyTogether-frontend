@@ -221,6 +221,7 @@ let loadedMediaKey = null;
 let pendingSearchStatusTimer = null;
 const pendingRoomJoins = new Set();
 const participantPlaybackStates = new Map();
+const participantSyncStates = new Map();
 const lastBroadcastSeriesContextSignatures = new Map();
 let pendingMediaSelection = null;
 let pendingMediaSourceRefresh = null;
@@ -2942,6 +2943,9 @@ function getParticipantSyncMs(participant) {
     if (Number.isFinite(syncInfo?.offsetMs)) return Math.max(0, Math.round(syncInfo.offsetMs));
   }
 
+  const telemetry = participant?.clientId ? participantSyncStates.get(participant.clientId) : null;
+  if (Number.isFinite(telemetry?.offsetMs)) return Math.max(0, Math.round(telemetry.offsetMs));
+
   const value = Number(participant?.syncOffsetMs ?? participant?.latencyMs ?? participant?.pingMs ?? 0);
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
@@ -2951,6 +2955,9 @@ function isParticipantPlaybackLoading(participant) {
     ? participantPlaybackStates.get(participant.clientId)
     : null;
   if (playbackState === "loading") return true;
+
+  const telemetry = participant?.clientId ? participantSyncStates.get(participant.clientId) : null;
+  if (telemetry?.buffering === true) return true;
 
   if (typeof window.__getPlaybackSyncInfo === "function" && participant?.clientId) {
     const syncInfo = window.__getPlaybackSyncInfo(participant.clientId);
@@ -5078,6 +5085,33 @@ function connectWs() {
       return;
     }
 
+    if (msg.type === "room:playback-status") {
+      const roomId = normalizeRoomCode(msg.roomId);
+      if (!roomId || roomId !== state.activeRoomId || !msg.clientId) return;
+
+      window.dispatchEvent(new CustomEvent("anytogether:remote-playback-status", {
+        detail: {
+          buffering: msg.buffering === true,
+          clientId: msg.clientId,
+          offsetMs: Number.isFinite(msg.offsetMs) ? Math.max(0, msg.offsetMs) : 0,
+          playbackState: msg.playbackState,
+          version: Number.isInteger(msg.version) ? msg.version : null
+        }
+      }));
+      participantPlaybackStates.set(msg.clientId, ["loading", "paused", "playing"].includes(msg.playbackState)
+        ? msg.playbackState
+        : "paused");
+      participantSyncStates.set(msg.clientId, {
+        buffering: msg.buffering === true,
+        offsetMs: Number.isFinite(msg.offsetMs) ? Math.max(0, msg.offsetMs) : 0,
+        updatedAt: Date.now(),
+        version: Number.isInteger(msg.version) ? msg.version : null
+      });
+      refreshParticipantPlaybackIndicators();
+      refreshParticipantSyncIndicators();
+      return;
+    }
+
     if (msg.type === "series-context:set") {
       const roomId = normalizeRoomCode(msg.roomId);
       if (!roomId || msg.originId === clientId) return;
@@ -5615,6 +5649,23 @@ async function start() {
     const title = event.detail?.title || "Playback event";
     const detail = event.detail?.detail || "";
     appendPlaybackDebugEntry(title, detail);
+  });
+
+  window.addEventListener("anytogether:playback-status", (event) => {
+    const roomState = getActiveRoomState();
+    if (!roomState || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+
+    const detail = event.detail || {};
+    sendWs({
+      type: "room:playback-status",
+      roomId: roomState.code,
+      buffering: detail.buffering === true,
+      offsetMs: Number.isFinite(detail.offsetMs) ? Math.max(0, detail.offsetMs) : 0,
+      playbackState: ["loading", "paused", "playing"].includes(detail.playbackState)
+        ? detail.playbackState
+        : "paused",
+      version: Number.isInteger(detail.version) ? detail.version : null
+    });
   });
 
   window.addEventListener("message", (event) => {

@@ -6,6 +6,7 @@
 // ========== Elements ==========
 const video = document.querySelector('[data-current-room-shell] #player') || document.getElementById('player');
 const shell = video?.closest('.player-shell') || video?.parentElement;
+const AUDIO_PREFERENCE_STORAGE_KEY = "anytogether:audio-preference";
 
 const UI = {
   controls: null,
@@ -132,16 +133,14 @@ function bindEvents() {
 
   // Play/Pause
   UI.playBtn.addEventListener('click', () => {
-    const wasPaused = video.paused;
-    window.anyTogetherSyncBridge?.toggle();
-    showCenterIcon(wasPaused ? 'play' : 'pause');
+    const action = window.anyTogetherSyncBridge?.toggle();
+    showCenterIcon(action?.type === 'activate' || action?.type === 'pause' ? 'pause' : 'play');
   });
 
   // Toggle playback from the central video area.
   video.addEventListener('click', () => {
-    const wasPaused = video.paused;
-    window.anyTogetherSyncBridge?.toggle();
-    showCenterIcon(wasPaused ? 'play' : 'pause');
+    const action = window.anyTogetherSyncBridge?.toggle();
+    showCenterIcon(action?.type === 'activate' || action?.type === 'pause' ? 'pause' : 'play');
   });
 
   // Progress bar drag
@@ -182,9 +181,14 @@ function bindEvents() {
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     video.volume = pct;
     video.muted = pct === 0;
+    saveAudioPreference();
   }
   UI.volumeBtn.addEventListener('click', () => {
     video.muted = !video.muted;
+    if (!video.muted) {
+      window.__anyTogetherActivateAudio?.();
+    }
+    saveAudioPreference();
     updateVolumeIcon();
   });
 
@@ -359,6 +363,27 @@ function updateVolume() {
   UI.volumeFill.style.width = `${video.muted ? 0 : video.volume * 100}%`;
 }
 
+function restoreAudioPreference() {
+  try {
+    const preference = JSON.parse(localStorage.getItem(AUDIO_PREFERENCE_STORAGE_KEY) || "null");
+    if (preference && Number.isFinite(preference.volume)) {
+      video.volume = Math.max(0, Math.min(1, preference.volume));
+    }
+    if (preference && typeof preference.muted === "boolean") {
+      video.muted = preference.muted;
+    }
+  } catch {}
+}
+
+function saveAudioPreference() {
+  try {
+    localStorage.setItem(AUDIO_PREFERENCE_STORAGE_KEY, JSON.stringify({
+      muted: video.muted,
+      volume: video.volume
+    }));
+  } catch {}
+}
+
 function updateVolumeIcon() {
   if (!UI.volumeBtn) return;
   const isMuted = video.muted || video.volume === 0;
@@ -404,7 +429,12 @@ let _initDone = false;
 function initOnce() {
   if (_initDone) return;
   _initDone = true;
-  setTimeout(createControls, 100);
+  setTimeout(() => {
+    createControls();
+    restoreAudioPreference();
+    updateVolume();
+    updateVolumeIcon();
+  }, 100);
 }
 
 if (document.readyState === 'loading') {
