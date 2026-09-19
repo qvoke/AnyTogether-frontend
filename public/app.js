@@ -499,6 +499,7 @@ function loadSource(media) {
     return;
   }
 
+  player.style.display = "block";
   state.sourceId = media.id;
   const sourceGeneration = state.sourceGeneration;
   setPlaybackBlocked(false);
