@@ -9,6 +9,10 @@ const shell = video?.closest('.player-shell') || video?.parentElement;
 const AUDIO_PREFERENCE_STORAGE_KEY = "anytogether:audio-preference";
 const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+function uiText(key, fallback, params = {}) {
+  return window.__translateUi?.(key, fallback, params) || fallback;
+}
+
 const UI = {
   controls: null,
   playBtn: null,
@@ -53,13 +57,13 @@ function createControls() {
   div.className = 'custom-player-controls';
   div.innerHTML = `
     <div class="controls-left">
-      <button class="ctrl-btn play-btn" title="Play/Pause">
+      <button class="ctrl-btn play-btn" title="${uiText('play', 'Play')}">
         <svg viewBox="0 0 24 24" width="20" height="20"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>
       </button>
       <button class="ctrl-btn skip-btn skip-back-btn" title="Back 10 seconds"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8a8 8 0 1 1-1 7M5 4v4h4"/></svg></span></button>
       <button class="ctrl-btn skip-btn skip-forward-btn" title="Forward 10 seconds"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 8a8 8 0 1 0 1 7M19 4v4h-4"/></svg></span></button>
       <div class="volume-container">
-        <button class="ctrl-btn volume-btn" title="Mute">
+        <button class="ctrl-btn volume-btn" title="${uiText('mute', 'Mute')}">
           <svg viewBox="0 0 24 24" width="20" height="20">
             <path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor"/>
             <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" stroke="currentColor" stroke-width="2" fill="none"/>
@@ -73,7 +77,7 @@ function createControls() {
         <span class="duration">00:00</span>
       </div>
       <div class="audio-track-control">
-        <button class="ctrl-btn audio-track-btn" title="Audio track">Audio</button>
+        <button class="ctrl-btn audio-track-btn" title="${uiText('audioTrack', 'Audio track')}">${uiText('audioTrack', 'Audio track')}</button>
         <div class="audio-track-menu"></div>
       </div>
     </div>
@@ -88,13 +92,13 @@ function createControls() {
     </div>
     <div class="controls-right">
       <button class="ctrl-btn cc-btn" title="Closed captions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><text x="12" y="15.2" text-anchor="middle">CC</text></svg></button>
-      <button class="ctrl-btn settings-btn" title="Settings">
+      <button class="ctrl-btn settings-btn" title="${uiText('settings', 'Settings')}">
         <svg viewBox="0 0 24 24" width="20" height="20">
           <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" fill="none" stroke="currentColor" stroke-width="2"/>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="2"/>
         </svg>
       </button>
-      <button class="ctrl-btn fullscreen-btn" title="Fullscreen">
+      <button class="ctrl-btn fullscreen-btn" title="${uiText('fullscreen', 'Fullscreen')}">
         <svg viewBox="0 0 24 24" width="20" height="20">
           <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" stroke-width="2"/>
         </svg>
@@ -314,7 +318,7 @@ function bindEvents() {
 }
 
 function getCurrentSpeedLabel() {
-  return _selectedPlaybackRate === 1 ? 'Normal' : `${_selectedPlaybackRate}x`;
+  return _selectedPlaybackRate === 1 ? uiText('normal', 'Normal') : `${_selectedPlaybackRate}x`;
 }
 
 function getCurrentQualityLabel() {
@@ -360,9 +364,9 @@ function showSettingsMainMenu() {
 
   panel.textContent = '';
   const items = [
-    { label: 'Speed', value: getCurrentSpeedLabel(), icon: '⏱', type: 'speed' },
-    { label: 'Quality', value: getCurrentQualityLabel(), icon: '🎬', type: 'quality' },
-    { label: 'Picture-in-Picture', value: getCurrentPipLabel(), icon: '🗖', type: 'pip' }
+    { label: uiText('speed', 'Speed'), value: getCurrentSpeedLabel(), icon: '⏱', type: 'speed' },
+    { label: uiText('quality', 'Quality'), value: getCurrentQualityLabel(), icon: '🎬', type: 'quality' },
+    { label: uiText('pip', 'Picture-in-Picture'), value: getCurrentPipLabel(), icon: '🗖', type: 'pip' }
   ];
   items.forEach((item) => {
     panel.appendChild(createSettingsNavRow(item.label, item.value, item.icon, async () => {
@@ -395,12 +399,12 @@ function showSettingsSubMenu(type) {
 
   const header = document.createElement('div');
   header.className = 'settings-sub-header';
-  header.textContent = type === 'speed' ? 'Speed' : 'Quality';
+  header.textContent = type === 'speed' ? uiText('speed', 'Speed') : uiText('quality', 'Quality');
   panel.appendChild(header);
 
   if (type === 'speed') {
     PLAYBACK_SPEED_OPTIONS.forEach((speed) => {
-      panel.appendChild(createSettingsOption(speed === 1 ? 'Normal' : `${speed}x`,
+      panel.appendChild(createSettingsOption(speed === 1 ? uiText('normal', 'Normal') : `${speed}x`,
         Math.abs(speed - _selectedPlaybackRate) < 0.01,
         () => {
           _selectedPlaybackRate = speed;
@@ -416,7 +420,7 @@ function showSettingsSubMenu(type) {
   if (!qualities.length) {
     const empty = document.createElement('div');
     empty.className = 'settings-sub-empty';
-    empty.textContent = 'No qualities available';
+    empty.textContent = uiText('noQualities', 'No qualities available');
     panel.appendChild(empty);
     return;
   }
@@ -449,7 +453,7 @@ function renderAudioTrackMenu() {
   if (!translators.length) {
     const empty = document.createElement('span');
     empty.className = 'audio-track-empty';
-    empty.textContent = 'No audio tracks';
+    empty.textContent = uiText('noAudioTracks', 'No audio tracks');
     UI.audioTrackMenu.appendChild(empty);
   }
 }
@@ -465,6 +469,8 @@ function updateAudioTrackButton() {
   UI.audioTrackBtn.textContent = `${label}: ${selectedTitle}`;
   UI.audioTrackBtn.title = UI.audioTrackBtn.textContent;
 }
+
+window.__updateAudioTrackButton = updateAudioTrackButton;
 
 function toggleSettingsPanel() {
   const panel = document.getElementById('playerSettingsPanel');

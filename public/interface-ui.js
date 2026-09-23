@@ -311,6 +311,9 @@ const I18N = {
     close: "Close",
     participants: "Participants",
     playlist: "Playlist",
+    seasons: "Seasons",
+    season: "Season",
+    history: "History",
     addCurrent: "Add current",
     suggest: "Suggest",
     chat: "Chat",
@@ -337,7 +340,31 @@ const I18N = {
     memberOther: "users",
     playlistOne: "playlist item",
     playlistOther: "playlist items",
-    noMedia: "No media"
+    noMedia: "No media",
+    roomInfo: "Room info",
+    choosePlatform: "Choose platform",
+    sniffer: "Sniffer",
+    player: "Player",
+    invite: "Invite people",
+    noParticipants: "No participants yet.",
+    noChatMessages: "No chat messages yet.",
+    assignCreator: "Assign creator",
+    kick: "Kick",
+    grantContentAccess: "Grant content access",
+    revokeContentAccess: "Revoke content access",
+    episodes: "episodes",
+    settings: "Settings",
+    back: "Back",
+    normal: "Normal",
+    noQualities: "No qualities available",
+    noAudioTracks: "No audio tracks",
+    track: "Track {id}",
+    closedCaptions: "Closed captions",
+    fullscreen: "Fullscreen",
+    mute: "Mute",
+    back10: "Back 10 seconds",
+    forward10: "Forward 10 seconds",
+    downloadLog: "Download log"
   },
   ru: {
     title: "AnyTogether - просмотр вместе",
@@ -414,6 +441,9 @@ const I18N = {
     close: "Закрыть",
     participants: "Участники",
     playlist: "Плейлист",
+    seasons: "Сезоны",
+    season: "Сезон",
+    history: "История",
     addCurrent: "Добавить текущее",
     suggest: "Предложить",
     chat: "Чат",
@@ -442,7 +472,31 @@ const I18N = {
     playlistOne: "элемент плейлиста",
     playlistFew: "элемента плейлиста",
     playlistMany: "элементов плейлиста",
-    noMedia: "Нет медиа"
+    noMedia: "Нет медиа",
+    roomInfo: "Информация о комнате",
+    choosePlatform: "Выбрать платформу",
+    sniffer: "Перехватчик медиа",
+    player: "Плеер",
+    invite: "Пригласить участников",
+    noParticipants: "Пока нет участников.",
+    noChatMessages: "Пока нет сообщений.",
+    assignCreator: "Назначить создателем",
+    kick: "Удалить",
+    grantContentAccess: "Выдать доступ к контенту",
+    revokeContentAccess: "Отозвать доступ к контенту",
+    episodes: "эпизодов",
+    settings: "Настройки",
+    back: "Назад",
+    normal: "Обычная",
+    noQualities: "Нет доступных качеств",
+    noAudioTracks: "Нет доступных озвучек",
+    track: "Дорожка {id}",
+    closedCaptions: "Субтитры",
+    fullscreen: "Полный экран",
+    mute: "Выключить звук",
+    back10: "Назад на 10 секунд",
+    forward10: "Вперёд на 10 секунд",
+    downloadLog: "Скачать журнал"
   }
 };
 
@@ -501,6 +555,8 @@ function translate(key, params = {}) {
     return value == null ? "" : String(value);
   });
 }
+
+window.__translateUi = (key, fallback = key, params = {}) => translate(key, params) || fallback;
 
 window.__settingsGetAudioTrackLabel = function() {
   return translate("audioTrack");
@@ -1875,6 +1931,22 @@ function updateLanguageDependentText() {
   if (dashboardTitles[2]) dashboardTitles[2].textContent = translate("playlist");
   if (dashboardTitles[3]) dashboardTitles[3].textContent = translate("chat");
   if (dashboardTitles[4]) dashboardTitles[4].textContent = translate("playbackDebug");
+  const roomShell = document.querySelector("[data-current-room-shell]");
+  const roomTextBindings = [
+    [".concept-eyebrow", "roomInfo"],
+    ["#conceptPlatformButton span:last-child", "choosePlatform"],
+    ["#snifferToggle", "sniffer"],
+    ["#rp-chat .concept-panel-title", "chat"],
+    [".participants-widget .concept-panel-title", "participants"],
+    [".concept-invite-button", "invite"]
+  ];
+  roomTextBindings.forEach(([selector, key]) => {
+    const node = roomShell?.querySelector(selector);
+    if (node) node.textContent = translate(key);
+  });
+  roomShell?.querySelector("#seasonPanelTitle")?.replaceChildren(document.createTextNode(translate("seasons")));
+  const historyHeader = roomShell?.querySelector("#historyPanel .concept-panel-header > span:nth-child(2)");
+  if (historyHeader) historyHeader.textContent = translate("history");
 
   searchHelpButton.title = translate("searchHelp");
   searchHelpButton.setAttribute("aria-label", translate("searchHelp"));
@@ -2538,7 +2610,7 @@ function renderSeriesPanel() {
   seriesPanel.classList.toggle("has-series-banner", Boolean(seriesBanner));
   seriesTitleEl.textContent = "";
   seriesMetaEl.textContent = displayYear ? `(${displayYear})` : "";
-  if (seasonPickerValue) seasonPickerValue.textContent = `Season ${activeSeason?.seasonId || "1"}`;
+  if (seasonPickerValue) seasonPickerValue.textContent = `${translate("season")} ${activeSeason?.seasonId || "1"}`;
   if (episodePickerValue) episodePickerValue.textContent = selectedEpisodeTitle;
   if (translatorPickerValue) translatorPickerValue.textContent = selectedTranslatorTitle;
   const autoplayButton = document.getElementById("seriesAutoplayButton");
@@ -2821,7 +2893,7 @@ function renderParticipants() {
   if (!participants.length) {
     const placeholder = document.createElement("div");
     placeholder.className = "status";
-    placeholder.textContent = "No participants yet.";
+    placeholder.textContent = translate("noParticipants");
     participantsList.appendChild(placeholder);
     return;
   }
@@ -2920,7 +2992,7 @@ function renderParticipants() {
 
       const makeCreatorButton = document.createElement("button");
       makeCreatorButton.type = "button";
-      makeCreatorButton.textContent = "Assign creator";
+      makeCreatorButton.textContent = translate("assignCreator");
       makeCreatorButton.disabled = String(participant.role || "guest") === "host";
       makeCreatorButton.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -2929,7 +3001,7 @@ function renderParticipants() {
 
       const kickButton = document.createElement("button");
       kickButton.type = "button";
-      kickButton.textContent = "Kick";
+      kickButton.textContent = translate("kick");
       kickButton.addEventListener("click", (event) => {
         event.stopPropagation();
         sendParticipantAction(participant, "kick");
@@ -2940,7 +3012,9 @@ function renderParticipants() {
 
       const toggleContentButton = document.createElement("button");
       toggleContentButton.type = "button";
-      toggleContentButton.textContent = participant.canManageContent === false ? "Grant content access" : "Revoke content access";
+      toggleContentButton.textContent = participant.canManageContent === false
+        ? translate("grantContentAccess")
+        : translate("revokeContentAccess");
       toggleContentButton.disabled = participant.hasExtension === false;
       toggleContentButton.title = participant.hasExtension === false
         ? "Extension required to change media access"
@@ -3151,7 +3225,7 @@ function renderChat() {
   if (!roomState?.chat?.length) {
     const placeholder = document.createElement("div");
     placeholder.className = "status";
-    placeholder.textContent = "No chat messages yet.";
+    placeholder.textContent = translate("noChatMessages");
     chatMessages.appendChild(placeholder);
     return;
   }
@@ -3205,7 +3279,7 @@ function renderPlaylist() {
   const seasons = getVisibleSeasons(roomState?.currentMedia?.seriesContext);
   if (seasons.length > 0) {
     const seasonPanelTitle = document.getElementById("seasonPanelTitle");
-    if (seasonPanelTitle) seasonPanelTitle.textContent = cleanTmdbDisplayTitle(roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia)) || "Seasons";
+    if (seasonPanelTitle) seasonPanelTitle.textContent = cleanTmdbDisplayTitle(roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia)) || translate("seasons");
     const selectedSeasonId = Number(roomState.ui?.seasonId);
     seasons.forEach((season) => {
       const card = document.createElement("button");
@@ -3218,12 +3292,12 @@ function renderPlaylist() {
       const copy = document.createElement("div");
       const name = document.createElement("div");
       name.className = "season-name";
-      name.textContent = season.tmdbTitle || season.title || `Season ${season.seasonId}`;
+      name.textContent = season.tmdbTitle || season.title || `${translate("season")} ${season.seasonId}`;
       const meta = document.createElement("div");
       meta.className = "season-meta";
       const episodeCount = Array.isArray(season.episodes) ? season.episodes.length : 0;
       const totalEpisodeCount = season.tmdbEpisodeCount || episodeCount;
-      meta.textContent = `${totalEpisodeCount} episodes${season.airDate ? ` · ${season.airDate}` : ""}`;
+      meta.textContent = `${totalEpisodeCount} ${translate("episodes")}${season.airDate ? ` · ${season.airDate}` : ""}`;
       copy.append(name, meta);
       card.append(poster, copy);
       card.addEventListener("click", () => {
@@ -3298,13 +3372,11 @@ function cleanTmdbDisplayTitle(value) {
 
 function attachPlayerSeriesControls() {
   const controls = document.getElementById("playerSeriesControls");
-  const settingsButton = document.querySelector(
-    ".shaka-overflow-button, .shaka-settings-button, button[aria-label*='Settings' i], button[title*='Settings' i]"
-  );
-  const buttonPanel = settingsButton?.parentElement || document.querySelector(".shaka-controls-button-panel");
+  const playerShell = document.querySelector("[data-current-room-shell] .concept-player");
+  const buttonPanel = playerShell?.querySelector(".custom-player-controls .controls-right");
   if (!controls || !buttonPanel) return false;
   if (controls.parentElement !== buttonPanel || buttonPanel.firstElementChild !== controls) buttonPanel.prepend(controls);
-  controls.classList.add("is-shaka-attached");
+  controls.classList.add("is-player-attached");
   return true;
 }
 
@@ -3701,7 +3773,7 @@ function requestActiveRoomAutoplay(roomId) {
   state.pendingAutoplayRoomId = normalized;
 }
 
-function triggerPendingAutoplay(roomId) {
+function triggerPendingAutoplay(roomId, sourceUrl = null) {
   const normalized = normalizeRoomCode(roomId);
   if (!normalized || state.pendingAutoplayRoomId !== normalized) {
     return;
@@ -3709,7 +3781,9 @@ function triggerPendingAutoplay(roomId) {
 
   state.pendingAutoplayRoomId = null;
   if (typeof window.__anyTogetherRequestAutoplay === "function") {
-    window.__anyTogetherRequestAutoplay();
+    const roomState = getRoomState(normalized);
+    const requestedSourceUrl = sourceUrl || roomState?.currentMedia?.masterPlaylistUrl || roomState?.currentMedia?.mediaUrl || null;
+    window.__anyTogetherRequestAutoplay(requestedSourceUrl);
   }
 }
 
@@ -3735,7 +3809,7 @@ function syncActiveRoomMedia(forceReload = false, options = {}) {
   if (!forceReload && currentLoadedUrl && currentLoadedUrl === effectiveUrl) {
     loadedMediaKey = mediaKey;
     if (shouldAutoplay) {
-      triggerPendingAutoplay(roomState.code);
+      triggerPendingAutoplay(roomState.code, effectiveUrl);
     }
     return;
   }
@@ -3764,13 +3838,14 @@ function syncActiveRoomMedia(forceReload = false, options = {}) {
   }
 
   if (shouldAutoplay) {
-    triggerPendingAutoplay(roomState.code);
+    triggerPendingAutoplay(roomState.code, effectiveUrl);
   }
 
   if (currentMediaBadge) {
     currentMediaBadge.textContent = "";
     currentMediaBadge.classList.add("hidden");
   }
+  window.__updateAudioTrackButton?.();
 }
 
 function updateSearchControls() {
@@ -5294,18 +5369,6 @@ function bindUi() {
     toggle.addEventListener("click", () => {
       const panel = toggle.closest(".sidebar-section");
       if (panel) panel.classList.toggle("is-collapsed");
-    });
-  });
-
-  ["historyPanel", "playlistPanel"].forEach((panelId) => {
-    const panel = currentRoomShell?.querySelector(`#${panelId}`) || document.getElementById(panelId);
-    const toggle = panel?.querySelector(":scope > .concept-panel-header");
-    if (!panel || !toggle || toggle.dataset.collapseBound === "true") return;
-    toggle.dataset.collapseBound = "true";
-    toggle.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      panel.classList.toggle("is-collapsed");
     });
   });
 

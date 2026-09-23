@@ -2218,7 +2218,8 @@
     .concept-room-action svg { width:18px; height:18px; }
     .concept-room-action.danger { color:#f05b70; }
     .concept-sidebar-panel { flex:1 1 0; min-height:0; overflow:hidden; transition:flex-basis .35s ease, flex-grow .35s ease; }
-    .concept-panel-header { display:flex; width:100%; min-height:52px; align-items:center; gap:9px; padding:0 16px; border:0; border-radius:12px; background:transparent; color:#f0efff; text-align:left; }
+    .concept-panel-header { display:flex; width:100%; min-height:52px; box-sizing:border-box; align-items:center; gap:9px; padding:0 16px; border:0; border-radius:12px; background:transparent; color:#f0efff; cursor:pointer; list-style:none; text-align:left; }
+    .concept-panel-header::-webkit-details-marker { display:none; }
     .concept-panel-header > span:last-child { margin-left:auto; color:var(--accent-2); transition:transform .3s ease; }
     .concept-playlist-icon { color:var(--accent-2); font-size:1.1rem; }
     .concept-playlist-icon svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
@@ -2259,9 +2260,9 @@
     .concept-participant-item .pw-dot-red { background:#f05b70; box-shadow:0 0 4px #f05b70; }
     .concept-participant-item .pw-dot-muted { background:#4a5568; box-shadow:none; }
     .concept-sidebar-panel { transition:flex-basis .35s ease, flex-grow .35s ease, min-height .35s ease; }
-    .concept-sidebar-panel.is-collapsed { flex:0 0 52px; }
-    .concept-sidebar-panel.is-collapsed .concept-playlist-content { height:0; padding-top:0; padding-bottom:0; opacity:0; overflow:hidden; visibility:hidden; }
-    .concept-sidebar-panel.is-collapsed .concept-panel-header > span:last-child { transform:rotate(-90deg); }
+    .concept-sidebar-panel:not([open]) { flex:0 0 52px; }
+    .concept-sidebar-panel:not([open]) .concept-playlist-content { height:0; padding-top:0; padding-bottom:0; opacity:0; overflow:hidden; visibility:hidden; }
+    .concept-sidebar-panel:not([open]) .concept-panel-header > span:last-child { transform:rotate(-90deg); }
     .concept-room-main { display:flex; flex-direction:column; gap:14px; overflow:hidden; }
     .concept-search-bar { display:flex; align-items:center; gap:8px; min-height:52px; }
     .concept-search-bar > button:first-child { display:flex; height:40px; align-items:center; gap:8px; padding:0 12px; border:1px solid rgba(255,255,255,.05); border-radius:11px; background:#171827; color:#bcb8cf; font-size:.75rem; font-weight:700; }
@@ -2281,9 +2282,7 @@
     .diagnostics-controls button { border:1px solid #64748b; border-radius:5px; padding:4px 7px; background:#1e293b; color:#f8fafc; font:inherit; cursor:pointer; }
     .diagnostics-controls button:hover { background:#334155; }
     #playerSeriesControls { position:absolute; right:92px; bottom:8px; z-index:8; display:flex; align-items:center; gap:6px; }
-    .shaka-controls-button-panel #playerSeriesControls { position:static; z-index:auto; }
-    .shaka-controls-button-panel #playerSeriesControls { display:flex; align-items:center; gap:6px; margin:0 4px; }
-    #playerSeriesControls.is-shaka-attached { position:static !important; right:auto; bottom:auto; z-index:auto; display:flex; align-items:center; gap:6px; margin:0 4px; }
+    #playerSeriesControls.is-player-attached { position:static !important; right:auto; bottom:auto; z-index:auto; display:flex; align-items:center; gap:6px; margin:0 4px; }
     #playerSeriesControls .concept-picker::after, #playerSeriesControls .concept-autoplay-picker::after { display:none; }
     #playerSeriesControls .concept-picker { position:relative; border:1px solid rgba(255,255,255,.8); background:transparent; color:#fff; }
     #playerSeriesControls details .concept-picker { width:auto !important; min-width:28px; height:28px !important; gap:3px; padding:0 12px 0 4px; border:1px solid rgba(255,255,255,.42) !important; border-radius:4px; background:transparent !important; color:rgba(255,255,255,.9) !important; opacity:.9; transition:color .15s ease, border-color .15s ease, background-color .15s ease, opacity .15s ease; }
@@ -4150,13 +4149,13 @@
         <button id="activeRoomCodeButton" class="hidden" type="button"><span id="activeRoomCodeHiddenValue">--</span></button>
         <button id="sidebarCopyCodeBtn" class="hidden" type="button"></button>
       </section>
-      <section id="playlistPanel" class="concept-sidebar-panel">
-        <button class="concept-panel-header" type="button"><span class="concept-playlist-icon">▤</span><span id="seasonPanelTitle">Seasons</span><span>›</span></button>
+      <details id="playlistPanel" class="concept-sidebar-panel" open>
+        <summary class="concept-panel-header"><span class="concept-playlist-icon">▤</span><span id="seasonPanelTitle">Seasons</span><span>›</span></summary>
         <div class="concept-playlist-content"><details id="seasonPicker"><summary class="concept-picker"><span class="picker-icon" aria-hidden="true">▤</span><span id="seasonPickerValue">Season 1</span></summary><div id="seasonButtons" class="concept-picker-menu"></div></details><div id="playlistList"></div><div id="demoPlaylistList" class="hidden"></div><button id="addToPlaylistButton" class="hidden" type="button">Add current</button><button id="suggestButton" class="hidden" type="button">Suggest</button></div>
-      </section>
-      <section id="historyPanel" class="concept-sidebar-panel is-collapsed">
-        <button class="concept-panel-header" type="button"><span class="concept-playlist-icon">◷</span><span>History</span><span>›</span></button>
-      </section>
+      </details>
+      <details id="historyPanel" class="concept-sidebar-panel">
+        <summary class="concept-panel-header"><span class="concept-playlist-icon">◷</span><span>History</span><span>›</span></summary>
+      </details>
       <span id="roomStatus" class="hidden">3 watching</span>
     </aside>
 

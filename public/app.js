@@ -57,6 +57,7 @@ const state = {
   reconnectTimer: null,
   pendingSeek: null,
   autoplayRequested: false,
+  autoplayMediaUrl: null,
   syncSeekPending: false,
   syncSeekTimer: null,
   resetRateTimer: null,
@@ -403,9 +404,13 @@ function applySnapshot(nextState, serverTimeMs) {
   const previousSourceId = state.roomState?.media?.id || null;
   state.roomState = nextState;
   window.__updatePlayButton?.();
-  if (state.autoplayRequested && nextState.media) {
-    state.autoplayRequested = false;
-    sendAction({ type: "play" });
+  if (state.autoplayRequested && nextState.media?.url === state.autoplayMediaUrl) {
+    if (nextState.playback.paused) {
+      sendAction({ type: "play" });
+    } else {
+      state.autoplayRequested = false;
+      state.autoplayMediaUrl = null;
+    }
   }
   if (state.pendingSeek && nextState.version > state.pendingSeek.baseVersion) {
     const confirmedPosition = getPositionAt(nextState, serverTimeMs);
@@ -919,8 +924,9 @@ function bindPlayerEvents() {
   });
 }
 
-function requestAutoplay() {
+function requestAutoplay(sourceUrl = null) {
   state.autoplayRequested = true;
+  state.autoplayMediaUrl = String(sourceUrl || state.roomState?.media?.url || "");
   setPlaybackBlocked(false);
   synchronizePlayer("requested-autoplay");
 }
