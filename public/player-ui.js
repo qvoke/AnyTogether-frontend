@@ -17,6 +17,8 @@ const UI = {
   bufferFill: null,
   currentTime: null,
   duration: null,
+  audioTrackBtn: null,
+  audioTrackMenu: null,
   volumeBtn: null,
   volumeBar: null,
   volumeFill: null,
@@ -36,6 +38,7 @@ let _isDragging = false;
 let _isVolumeDragging = false;
 let _menuOpen = false;
 let _pendingSeekPosition = null;
+let _settingsView = 'root';
 
 // Temporary playback status icons
 let _actionIconTimer = null;
@@ -66,6 +69,10 @@ function createControls() {
         <span class="current-time">00:00</span>
         <span class="time-sep">/</span>
         <span class="duration">00:00</span>
+      </div>
+      <div class="audio-track-control">
+        <button class="ctrl-btn audio-track-btn" title="Audio track">Audio</button>
+        <div class="audio-track-menu"></div>
       </div>
     </div>
     <div class="controls-center">
@@ -102,6 +109,8 @@ function createControls() {
   UI.bufferFill = div.querySelector('.buffer-fill');
   UI.currentTime = div.querySelector('.current-time');
   UI.duration = div.querySelector('.duration');
+  UI.audioTrackBtn = div.querySelector('.audio-track-btn');
+  UI.audioTrackMenu = div.querySelector('.audio-track-menu');
   UI.volumeBtn = div.querySelector('.volume-btn');
   UI.volumeBar = div.querySelector('.volume-bar');
   UI.volumeFill = div.querySelector('.volume-fill');
@@ -125,6 +134,7 @@ function createControls() {
   UI.centerOverlay = overlay;
 
   bindEvents();
+  updateAudioTrackButton();
 }
 
 // ========== Events ==========
@@ -231,6 +241,12 @@ function bindEvents() {
     }
   });
 
+  UI.audioTrackBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    renderAudioTrackMenu();
+    UI.audioTrackMenu.classList.toggle('is-open');
+  });
+
   // Fullscreen
   UI.fullscreenBtn.addEventListener('click', () => {
     if (document.fullscreenElement) {
@@ -286,8 +302,170 @@ function bindEvents() {
         !e.target.closest('.player-settings-panel') && !e.target.closest('.settings-btn')) {
       panel.classList.remove('is-open');
     }
+    if (UI.audioTrackMenu && !e.target.closest('.audio-track-control')) {
+      UI.audioTrackMenu.classList.remove('is-open');
+    }
   });
 }
+
+function getCurrentSpeedLabel() {
+  return video.playbackRate === 1 ? 'Normal' : `${video.playbackRate}x`;
+}
+
+function getCurrentQualityLabel() {
+  return window.__settingsGetActiveQualityLabel?.() ||
+    window.__settingsGetAvailableQualities?.()[0]?.label ||
+    'Auto';
+}
+
+function getCurrentPipLabel() {
+  return document.pictureInPictureElement === video ? 'On' : 'Off';
+}
+
+function createSettingsNavRow(label, value, icon, onClick) {
+  const row = document.createElement('div');
+  row.className = 'settings-nav-row';
+  row.innerHTML = `<span class="settings-nav-icon">${icon}</span><span class="settings-nav-label"></span><span class="settings-nav-value"></span>`;
+  row.querySelector('.settings-nav-label').textContent = label;
+  row.querySelector('.settings-nav-value').textContent = value || '';
+  row.addEventListener('click', (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return row;
+}
+
+function createSettingsOption(label, active, onClick) {
+  const row = document.createElement('div');
+  row.className = `settings-nav-row settings-sub-option${active ? ' is-active' : ''}`;
+  const labelNode = document.createElement('span');
+  labelNode.className = 'settings-nav-label';
+  labelNode.textContent = label;
+  row.appendChild(labelNode);
+  row.addEventListener('click', (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return row;
+}
+
+function showSettingsMainMenu() {
+  const panel = document.getElementById('playerSettingsPanel');
+  if (!panel || !video) return;
+
+  panel.textContent = '';
+  const items = [
+    { label: 'Speed', value: getCurrentSpeedLabel(), icon: '⏱', type: 'speed' },
+    { label: 'Quality', value: getCurrentQualityLabel(), icon: '🎬', type: 'quality' },
+    { label: 'Picture-in-Picture', value: getCurrentPipLabel(), icon: '🗖', type: 'pip' }
+  ];
+  items.forEach((item) => {
+    panel.appendChild(createSettingsNavRow(item.label, item.value, item.icon, async () => {
+      if (item.type === 'pip') {
+        try {
+          if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
+          else if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
+        } catch {}
+        showSettingsMainMenu();
+        return;
+      }
+      showSettingsSubMenu(item.type);
+    }));
+  });
+}
+
+function showSettingsSubMenu(type) {
+  const panel = document.getElementById('playerSettingsPanel');
+  if (!panel || !video) return;
+  panel.textContent = '';
+
+  const back = document.createElement('div');
+  back.className = 'settings-nav-row';
+  back.innerHTML = '<span class="settings-nav-back-icon">❮</span><span class="settings-nav-label">Back</span>';
+  back.addEventListener('click', (event) => {
+    event.stopPropagation();
+    showSettingsMainMenu();
+  });
+  panel.appendChild(back);
+
+  const header = document.createElement('div');
+  header.className = 'settings-sub-header';
+  header.textContent = type === 'speed' ? 'Speed' : 'Quality';
+  panel.appendChild(header);
+
+  if (type === 'speed') {
+    [0.5, 0.75, 1, 1.25, 1.5, 2].forEach((speed) => {
+      panel.appendChild(createSettingsOption(speed === 1 ? 'Normal' : `${speed}x`,
+        Math.abs(speed - video.playbackRate) < 0.01,
+        () => {
+          video.playbackRate = speed;
+          toggleSettingsPanel();
+        }));
+    });
+    return;
+  }
+
+  const qualities = window.__settingsGetAvailableQualities?.() || [];
+  const activeQuality = window.__settingsGetActiveQualityLabel?.() || null;
+  if (!qualities.length) {
+    const empty = document.createElement('div');
+    empty.className = 'settings-sub-empty';
+    empty.textContent = 'No qualities available';
+    panel.appendChild(empty);
+    return;
+  }
+  qualities.forEach((quality) => {
+    panel.appendChild(createSettingsOption(quality.label, quality.label === activeQuality, () => {
+      window.__settingsSetQualityLabel?.(quality.label);
+      toggleSettingsPanel();
+    }));
+  });
+}
+
+function renderAudioTrackMenu() {
+  if (!UI.audioTrackMenu) return;
+  const translators = window.__settingsGetAvailableTranslators?.() || [];
+  const activeTranslator = Number(window.__settingsGetActiveTranslatorId?.());
+  UI.audioTrackMenu.textContent = '';
+  translators.forEach((translator) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'audio-track-option';
+    button.textContent = translator.title || `Track ${translator.translatorId}`;
+    button.classList.toggle('is-active', Number(translator.translatorId) === activeTranslator);
+    button.addEventListener('click', () => {
+      window.__settingsSelectTranslator?.(translator.translatorId);
+      UI.audioTrackMenu.classList.remove('is-open');
+      updateAudioTrackButton();
+    });
+    UI.audioTrackMenu.appendChild(button);
+  });
+  if (!translators.length) {
+    const empty = document.createElement('span');
+    empty.className = 'audio-track-empty';
+    empty.textContent = 'No audio tracks';
+    UI.audioTrackMenu.appendChild(empty);
+  }
+}
+
+function updateAudioTrackButton() {
+  if (!UI.audioTrackBtn) return;
+  const activeTranslator = window.__settingsGetAvailableTranslators?.()
+    ?.find((translator) => Number(translator.translatorId) === Number(window.__settingsGetActiveTranslatorId?.()));
+  UI.audioTrackBtn.textContent = activeTranslator?.title || 'Audio';
+}
+
+function toggleSettingsPanel() {
+  const panel = document.getElementById('playerSettingsPanel');
+  if (!panel) return;
+  const willOpen = !panel.classList.contains('is-open');
+  if (willOpen) {
+    showSettingsMainMenu();
+  }
+  panel.classList.toggle('is-open', willOpen);
+}
+
+window.toggleSettingsPanel = toggleSettingsPanel;
 
 function isEditableTarget(target) {
   return target instanceof HTMLElement && (

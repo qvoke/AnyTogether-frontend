@@ -1220,6 +1220,25 @@ select:focus {
   cursor: pointer;
 }
 
+.player-settings-panel .settings-nav-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.player-settings-panel .settings-nav-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .player-settings-panel .settings-nav-row:hover {
   background: rgba(255, 255, 255, 0.06);
 }

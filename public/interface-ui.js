@@ -5390,8 +5390,13 @@ function bindUi() {
       copyToClipboard(state.activeRoomId);
     }
   });
-  activeRoomCodeToggleButton?.addEventListener("click", () => {
-    if (!state.activeRoomId) return;
+  document.addEventListener("click", (event) => {
+    const toggleButton = event.target instanceof Element
+      ? event.target.closest("#activeRoomCodeToggleButton")
+      : null;
+    if (!toggleButton || !state.activeRoomId) return;
+    event.preventDefault();
+    event.stopPropagation();
     setRoomCodeHidden(state.activeRoomId, !getRoomCodeHidden(state.activeRoomId));
     updateActiveRoomCodeControls();
     if (pageMode === "rooms") {
