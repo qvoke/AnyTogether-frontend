@@ -1191,7 +1191,7 @@ function upsertRoomStateFromSnapshot(roomId, snapshot) {
 }
 
 function createDefaultUi(seriesContext) {
-  const seasons = Array.isArray(seriesContext?.seasons) ? seriesContext.seasons : [];
+  const seasons = getVisibleSeasons(seriesContext);
   const translators = Array.isArray(seriesContext?.translators) ? seriesContext.translators : [];
   const qualities = Array.isArray(seriesContext?.availableQualities) ? seriesContext.availableQualities : [];
   const highestQuality = getHighestQuality(qualities);
@@ -1215,8 +1215,13 @@ function createDefaultUi(seriesContext) {
   };
 }
 
-function hasNavigableSeriesContext(seriesContext) {
+function getVisibleSeasons(seriesContext) {
   const seasons = Array.isArray(seriesContext?.seasons) ? seriesContext.seasons : [];
+  return seasons.filter((season) => Number.isFinite(Number(season?.seasonId)) && Number(season.seasonId) > 0);
+}
+
+function hasNavigableSeriesContext(seriesContext) {
+  const seasons = getVisibleSeasons(seriesContext);
   const episodes = Array.isArray(seriesContext?.episodes) ? seriesContext.episodes : [];
   return seasons.length > 0 || episodes.length > 0;
 }
@@ -1484,7 +1489,7 @@ function isSameSeriesContext(left, right) {
 function mergeUiFromSeriesContext(roomState, seriesContext, previousSeriesContext = null, options = {}) {
   const currentUi = roomState?.ui || {};
   const defaultUi = createDefaultUi(seriesContext);
-  const seasons = Array.isArray(seriesContext?.seasons) ? seriesContext.seasons : [];
+  const seasons = getVisibleSeasons(seriesContext);
   const translators = Array.isArray(seriesContext?.translators) ? seriesContext.translators : [];
   const qualities = Array.isArray(seriesContext?.availableQualities) ? seriesContext.availableQualities : [];
   const pendingEpisode = getPendingEpisodeSelection(roomState);
@@ -1583,7 +1588,7 @@ function getEpisodeNumber(episode, index = 0) {
 
 function sanitizeRoomUi(roomState) {
   const seriesContext = roomState?.currentMedia?.seriesContext || null;
-  const seasons = Array.isArray(seriesContext?.seasons) ? seriesContext.seasons : [];
+  const seasons = getVisibleSeasons(seriesContext);
   const translators = Array.isArray(seriesContext?.translators) ? seriesContext.translators : [];
   const qualities = Array.isArray(seriesContext?.availableQualities) ? seriesContext.availableQualities : [];
   const pendingEpisode = getPendingEpisodeSelection(roomState);
@@ -2211,7 +2216,7 @@ function getCurrentMediaPayload() {
 }
 
 function getSeasons() {
-  return Array.isArray(getActiveSeriesContext()?.seasons) ? getActiveSeriesContext().seasons : [];
+  return getVisibleSeasons(getActiveSeriesContext());
 }
 
 function getTranslators() {
@@ -2466,7 +2471,7 @@ function renderSeriesPanel() {
   const roomState = getActiveRoomState();
   const currentMedia = roomState?.currentMedia || null;
   const seriesContext = currentMedia?.seriesContext || null;
-  const seasons = Array.isArray(seriesContext?.seasons) ? seriesContext.seasons : [];
+  const seasons = getVisibleSeasons(seriesContext);
 
   if (!roomState || !currentMedia) {
     seriesPanel.classList.remove("hidden");
@@ -3175,9 +3180,7 @@ function renderChat() {
 function renderPlaylist() {
   const roomState = getActiveRoomState();
   playlistList.textContent = "";
-  const seasons = Array.isArray(roomState?.currentMedia?.seriesContext?.seasons)
-    ? roomState.currentMedia.seriesContext.seasons
-    : [];
+  const seasons = getVisibleSeasons(roomState?.currentMedia?.seriesContext);
   if (seasons.length > 0) {
     const seasonPanelTitle = document.getElementById("seasonPanelTitle");
     if (seasonPanelTitle) seasonPanelTitle.textContent = cleanTmdbDisplayTitle(roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia)) || "Seasons";
