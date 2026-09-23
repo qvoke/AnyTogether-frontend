@@ -107,10 +107,11 @@ const googleSignInButton = document.getElementById("googleSignInButton");
 const appleSignInButton = document.getElementById("appleSignInButton");
 const forgotPasswordButton = document.getElementById("forgotPasswordButton");
 
+const currentRoomShell = document.querySelector("[data-current-room-shell]");
 const activeRoomTitle = document.getElementById("activeRoomTitle");
-const activeRoomCodeButton = document.getElementById("activeRoomCodeButton");
-const activeRoomCodeValue = document.getElementById("activeRoomCodeValue");
-const activeRoomCodeToggleButton = document.getElementById("activeRoomCodeToggleButton");
+const activeRoomCodeButton = currentRoomShell?.querySelector("#activeRoomCodeButton") || document.getElementById("activeRoomCodeButton");
+const activeRoomCodeValue = currentRoomShell?.querySelector("#activeRoomCodeValue") || document.getElementById("activeRoomCodeValue");
+const activeRoomCodeToggleButton = currentRoomShell?.querySelector("#activeRoomCodeToggleButton") || document.getElementById("activeRoomCodeToggleButton");
 const renameRoomButton = document.getElementById("renameRoomButton");
 const deleteActiveRoomButton = document.getElementById("deleteActiveRoomButton");
 const leaveRoomButton = document.getElementById("leaveRoomButton");
@@ -318,6 +319,7 @@ const I18N = {
     writeMessage: "Write a message...",
     send: "Send",
     quality: "Quality",
+    audioTrack: "Audio track",
     speed: "Speed",
     pip: "Picture-in-Picture",
     enablePip: "Enable PiP",
@@ -420,6 +422,7 @@ const I18N = {
     writeMessage: "Напишите сообщение...",
     send: "Отправить",
     quality: "Качество",
+    audioTrack: "Озвучка",
     speed: "Скорость",
     pip: "Картинка в картинке",
     enablePip: "Включить PiP",
@@ -498,6 +501,10 @@ function translate(key, params = {}) {
     return value == null ? "" : String(value);
   });
 }
+
+window.__settingsGetAudioTrackLabel = function() {
+  return translate("audioTrack");
+};
 
 function pluralize(count, forms) {
   if ((state.language || "en") !== "ru") {
@@ -1949,6 +1956,7 @@ function updateActiveRoomCodeControls() {
     activeRoomCodeToggleButton.classList.add("hidden");
     activeRoomCodeValue.textContent = "--";
     activeRoomCodeButton.classList.remove("is-blurred");
+    activeRoomCodeValue.classList.remove("is-blurred");
     return;
   }
 
@@ -1956,6 +1964,7 @@ function updateActiveRoomCodeControls() {
   activeRoomCodeToggleButton.classList.remove("hidden");
   activeRoomCodeValue.textContent = roomCode;
   activeRoomCodeButton.classList.toggle("is-blurred", hidden);
+  activeRoomCodeValue.classList.toggle("is-blurred", hidden);
   activeRoomCodeToggleButton.innerHTML = createInlineIcon(hidden ? "eye-off" : "eye");
   activeRoomCodeToggleButton.setAttribute(
     "aria-label",
@@ -2758,7 +2767,12 @@ function applyRoomSnapshot(roomId, snapshot) {
 
   if (activeRoomChanged) {
     if (mediaChanged) {
-      syncActiveRoomMedia(true);
+      const restoredTime = Math.max(0, Number(existing.currentPlayback?.time) || 0);
+      syncActiveRoomMedia(true, restoredTime > 0 ? {
+        preservePlayback: true,
+        currentTime: restoredTime,
+        paused: existing.currentPlayback?.state !== "playing"
+      } : {});
     } else if (playbackChanged) {
       applyPlaybackState(existing.currentPlayback);
     }
@@ -4294,9 +4308,10 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
     previousMedia?.sourcePageUrl,
     previousMedia?.pageUrl
   );
+  const mediaUrlChanged = payload.mediaUrl !== previousMedia?.mediaUrl;
   roomState.currentMedia = {
     mediaUrl: payload.mediaUrl,
-    masterPlaylistUrl: payload.masterPlaylistUrl || (sameMediaContext ? previousMedia?.masterPlaylistUrl : null) || null,
+    masterPlaylistUrl: payload.masterPlaylistUrl || (!mediaUrlChanged && sameMediaContext ? previousMedia?.masterPlaylistUrl : null) || null,
     poster: payload.poster || payload.posterUrl || (sameMediaContext ? previousMedia?.poster : null) || null,
     banner: payload.banner || payload.bannerUrl || payload.backdrop || payload.backdropUrl || (sameMediaContext ? previousMedia?.banner || previousMedia?.backdrop : null) || null,
     backdrop: payload.backdrop || payload.backdropUrl || payload.banner || payload.bannerUrl || (sameMediaContext ? previousMedia?.backdrop || previousMedia?.banner : null) || null,
@@ -5275,11 +5290,15 @@ function bindUi() {
   });
 
   ["historyPanel", "playlistPanel"].forEach((panelId) => {
-    const panel = document.getElementById(panelId);
+    const panel = currentRoomShell?.querySelector(`#${panelId}`) || document.getElementById(panelId);
     const toggle = panel?.querySelector(":scope > .concept-panel-header");
     if (!panel || !toggle || toggle.dataset.collapseBound === "true") return;
     toggle.dataset.collapseBound = "true";
-    toggle.addEventListener("click", () => panel.classList.toggle("is-collapsed"));
+    toggle.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      panel.classList.toggle("is-collapsed");
+    });
   });
 
   [seasonPicker, episodePicker, translatorPicker].forEach((picker) => {

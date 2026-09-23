@@ -137,6 +137,13 @@
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
 }
 
+.audio-track-btn {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .audio-track-menu.is-open {
   display: grid;
   gap: 2px;

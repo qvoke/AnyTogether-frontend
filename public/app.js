@@ -64,6 +64,7 @@ const state = {
   roomState: null,
   sourceId: null,
   sourceGeneration: 0,
+  pendingSourceRestore: null,
   playbackEvents: []
 };
 
@@ -458,6 +459,22 @@ function synchronizePlayer(reason) {
   if (!player || !roomState?.media || player.readyState < HTMLMediaElement.HAVE_METADATA) {
     return;
   }
+  const pendingSourceRestore = state.pendingSourceRestore;
+  if (pendingSourceRestore) {
+    const restorePosition = clampPosition(pendingSourceRestore.currentTime, player.duration);
+    try {
+      if (Math.abs(player.currentTime - restorePosition) > SOFT_SYNC_THRESHOLD_SEC) {
+        player.currentTime = restorePosition;
+      }
+    } catch {}
+    if (pendingSourceRestore.paused) {
+      player.pause();
+    }
+    if (reason === "metadata") {
+      return;
+    }
+    state.pendingSourceRestore = null;
+  }
   const reloadPosition = state.reloadActivationRequired &&
     state.reloadMediaId === roomState.media?.id &&
     Number.isFinite(state.reloadPositionSec)
@@ -793,14 +810,14 @@ function handleHlsError(Hls, hls, data) {
   logSyncEvent("HLS playback error", data.details || "Unknown HLS error");
 }
 
-function loadInterfaceMedia(url) {
+function loadInterfaceMedia(url, forceReload = false, options = {}) {
   const sourceUrl = String(url || "").trim();
   if (!sourceUrl) {
     return false;
   }
 
   const media = state.roomState?.media;
-  if (media?.url === sourceUrl && state.sourceId) {
+  if (!forceReload && media?.url === sourceUrl && state.sourceId) {
     return true;
   }
 
@@ -808,8 +825,22 @@ function loadInterfaceMedia(url) {
     return false;
   }
 
-  sendAction({ type: "setMedia", url: sourceUrl });
+  const preservePlayback = Number.isFinite(Number(options.currentTime));
+  sendAction({
+    type: "setMedia",
+    url: sourceUrl,
+    ...(preservePlayback ? {
+      paused: options.paused !== false,
+      positionSec: Math.max(0, Number(options.currentTime))
+    } : {})
+  });
   const kind = /\.m3u8(?:\?|$)/i.test(sourceUrl) ? "hls" : "mp4";
+  state.pendingSourceRestore = Number.isFinite(Number(options.currentTime))
+    ? {
+        currentTime: Math.max(0, Number(options.currentTime)),
+        paused: options.paused !== false
+      }
+    : null;
   loadSource({
     id: `interface-${crypto.randomUUID()}`,
     kind,
@@ -895,8 +926,8 @@ window.anyTogetherSyncBridge = {
   connectRoom(roomId) {
     return connectRoom(roomId);
   },
-  loadMedia(url) {
-    return loadInterfaceMedia(url);
+  loadMedia(url, forceReload = false, options = {}) {
+    return loadInterfaceMedia(url, forceReload, options);
   },
   play() {
     state.reloadActivationRequired = false;
@@ -1019,6 +1050,10 @@ window.__getPlaybackPipelineState = () => ({
   version: state.roomState?.version ?? null
 });
 window.__getPlaybackEvents = () => state.playbackEvents.slice();
+window.__getLocalPlaybackSnapshot = () => ({
+  currentTime: Number.isFinite(elements.player?.currentTime) ? elements.player.currentTime : 0,
+  paused: elements.player?.paused !== false
+});
 window.__disconnectPlaybackSocket = () => {
   if (!state.connection) {
     return false;

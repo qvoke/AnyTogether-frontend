@@ -452,7 +452,9 @@ function updateAudioTrackButton() {
   if (!UI.audioTrackBtn) return;
   const activeTranslator = window.__settingsGetAvailableTranslators?.()
     ?.find((translator) => Number(translator.translatorId) === Number(window.__settingsGetActiveTranslatorId?.()));
-  UI.audioTrackBtn.textContent = activeTranslator?.title || 'Audio';
+  const label = window.__settingsGetAudioTrackLabel?.() || 'Audio track';
+  UI.audioTrackBtn.textContent = `${label}: ${activeTranslator?.title || 'Default'}`;
+  UI.audioTrackBtn.title = UI.audioTrackBtn.textContent;
 }
 
 function toggleSettingsPanel() {
