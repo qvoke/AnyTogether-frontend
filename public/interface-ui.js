@@ -2275,12 +2275,16 @@ function capturePendingMediaSourceRefresh(roomState) {
 window.__settingsGetAvailableTranslators = function() {
   return getTranslators().map((translator) => ({
     translatorId: translator.translatorId,
-    title: translator.title
+    title: getTranslatorDisplayTitle(translator)
   }));
 };
 
 window.__settingsGetActiveTranslatorId = function() {
   return getActiveUiState()?.translatorId ?? null;
+};
+
+window.__settingsGetActiveTranslatorTitle = function() {
+  return getSelectedTranslatorTitle();
 };
 
 window.__settingsSelectTranslator = selectTranslator;
@@ -2347,8 +2351,12 @@ window.__settingsSetQualityLabel = function(label) {
 
 function getSelectedTranslatorTitle() {
   const translatorId = Number(getActiveUiState()?.translatorId);
-  const translator = getTranslators().find((item) => item.translatorId === translatorId);
-  return translator?.title || getActiveSeriesContext()?.selectedTranslatorTitle || null;
+  const translator = getTranslators().find((item) => Number(item.translatorId) === translatorId);
+  return getTranslatorDisplayTitle(translator) || getActiveSeriesContext()?.selectedTranslatorTitle || null;
+}
+
+function getTranslatorDisplayTitle(translator) {
+  return translator?.title || translator?.name || translator?.label || translator?.translator || null;
 }
 
 function getActiveSeasonId() {

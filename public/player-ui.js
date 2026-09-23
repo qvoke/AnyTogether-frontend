@@ -7,6 +7,7 @@
 const video = document.querySelector('[data-current-room-shell] #player') || document.getElementById('player');
 const shell = video?.closest('.player-shell') || video?.parentElement;
 const AUDIO_PREFERENCE_STORAGE_KEY = "anytogether:audio-preference";
+const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const UI = {
   controls: null,
@@ -39,6 +40,7 @@ let _isVolumeDragging = false;
 let _menuOpen = false;
 let _pendingSeekPosition = null;
 let _settingsView = 'root';
+let _selectedPlaybackRate = 1;
 
 // Temporary playback status icons
 let _actionIconTimer = null;
@@ -135,6 +137,7 @@ function createControls() {
 
   bindEvents();
   updateAudioTrackButton();
+  updatePlayBtn();
 }
 
 // ========== Events ==========
@@ -236,6 +239,7 @@ function bindEvents() {
   // Settings
   UI.settingsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
+    UI.audioTrackMenu?.classList.remove('is-open');
     if (window.toggleSettingsPanel) {
       window.toggleSettingsPanel();
     }
@@ -243,6 +247,7 @@ function bindEvents() {
 
   UI.audioTrackBtn.addEventListener('click', (event) => {
     event.stopPropagation();
+    UI.settingsPanel?.classList.remove('is-open');
     renderAudioTrackMenu();
     UI.audioTrackMenu.classList.toggle('is-open');
   });
@@ -309,7 +314,7 @@ function bindEvents() {
 }
 
 function getCurrentSpeedLabel() {
-  return video.playbackRate === 1 ? 'Normal' : `${video.playbackRate}x`;
+  return _selectedPlaybackRate === 1 ? 'Normal' : `${_selectedPlaybackRate}x`;
 }
 
 function getCurrentQualityLabel() {
@@ -394,10 +399,11 @@ function showSettingsSubMenu(type) {
   panel.appendChild(header);
 
   if (type === 'speed') {
-    [0.5, 0.75, 1, 1.25, 1.5, 2].forEach((speed) => {
+    PLAYBACK_SPEED_OPTIONS.forEach((speed) => {
       panel.appendChild(createSettingsOption(speed === 1 ? 'Normal' : `${speed}x`,
-        Math.abs(speed - video.playbackRate) < 0.01,
+        Math.abs(speed - _selectedPlaybackRate) < 0.01,
         () => {
+          _selectedPlaybackRate = speed;
           video.playbackRate = speed;
           toggleSettingsPanel();
         }));
@@ -453,7 +459,10 @@ function updateAudioTrackButton() {
   const activeTranslator = window.__settingsGetAvailableTranslators?.()
     ?.find((translator) => Number(translator.translatorId) === Number(window.__settingsGetActiveTranslatorId?.()));
   const label = window.__settingsGetAudioTrackLabel?.() || 'Audio track';
-  UI.audioTrackBtn.textContent = `${label}: ${activeTranslator?.title || 'Default'}`;
+  const selectedTitle = window.__settingsGetActiveTranslatorTitle?.() ||
+    activeTranslator?.title ||
+    (activeTranslator ? `Track ${activeTranslator.translatorId}` : 'Select track');
+  UI.audioTrackBtn.textContent = `${label}: ${selectedTitle}`;
   UI.audioTrackBtn.title = UI.audioTrackBtn.textContent;
 }
 

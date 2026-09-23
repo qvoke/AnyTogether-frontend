@@ -56,6 +56,7 @@ const state = {
   reloadPositionSyncSent: false,
   reconnectTimer: null,
   pendingSeek: null,
+  autoplayRequested: false,
   syncSeekPending: false,
   syncSeekTimer: null,
   resetRateTimer: null,
@@ -401,6 +402,11 @@ function applySnapshot(nextState, serverTimeMs) {
 
   const previousSourceId = state.roomState?.media?.id || null;
   state.roomState = nextState;
+  window.__updatePlayButton?.();
+  if (state.autoplayRequested && nextState.media) {
+    state.autoplayRequested = false;
+    sendAction({ type: "play" });
+  }
   if (state.pendingSeek && nextState.version > state.pendingSeek.baseVersion) {
     const confirmedPosition = getPositionAt(nextState, serverTimeMs);
     if (Math.abs(confirmedPosition - state.pendingSeek.positionSec) < 0.5) {
@@ -914,6 +920,7 @@ function bindPlayerEvents() {
 }
 
 function requestAutoplay() {
+  state.autoplayRequested = true;
   setPlaybackBlocked(false);
   synchronizePlayer("requested-autoplay");
 }
