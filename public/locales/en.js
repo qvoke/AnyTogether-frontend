@@ -1,5 +1,4 @@
-window.AnyTogetherTranslations = window.AnyTogetherTranslations || {};
-window.AnyTogetherTranslations.en = {
+export default {
     title: "AnyTogether - Watch in sync",
     description: "Create a room, drop a stream and watch it together - synchronised playback, live chat and a shared playlist.",
     rooms: "Rooms",

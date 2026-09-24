@@ -1,5 +1,4 @@
-window.AnyTogetherTranslations = window.AnyTogetherTranslations || {};
-window.AnyTogetherTranslations.ru = {
+export default {
     title: "AnyTogether - просмотр вместе",
     description: "Создайте комнату, откройте поток и смотрите вместе - синхронное воспроизведение, чат и общий плейлист.",
     rooms: "Комнаты",

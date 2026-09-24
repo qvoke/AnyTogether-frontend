@@ -1,3 +1,6 @@
+import enTranslations from "./locales/en.js";
+import ruTranslations from "./locales/ru.js";
+
 const EXTENSION_SEARCH_REQUEST = "WT_SEARCH_REQUEST";
 const EXTENSION_RESOLVE_REQUEST = "WT_RESOLVE_PAGE_URL";
 const PAGE_EVENT_EXTENSION_PING = "WT_EXTENSION_PING";
@@ -235,7 +238,7 @@ let _searchPopupWindow = null;
 const LOAD_BLOCK_DURATION_MS = 5000;
 const SYNC_BLOCK_DURATION_MS = 2000;
 
-const I18N = window.AnyTogetherTranslations;
+const I18N = { en: enTranslations, ru: ruTranslations };
 function translate(key, params = {}) {
   const language = state.language || "en";
   const dictionary = I18N[language] || I18N.en;
