@@ -239,6 +239,52 @@ const LOAD_BLOCK_DURATION_MS = 5000;
 const SYNC_BLOCK_DURATION_MS = 2000;
 
 const I18N = { en: enTranslations, ru: ruTranslations };
+
+
+{
+  const storedNickname = loadStoredValue(STORAGE_KEYS.nickname);
+  nicknameInput.value = storedNickname && storedNickname !== "Guest"
+    ? storedNickname
+    : getPersistentGuestNickname();
+}
+authIdentifierInput.value = "";
+authPasswordInput.value = "";
+authNameInput.value = "";
+authEmailInput.value = "";
+
+if (queryRoom && !state.joinedRooms.includes(queryRoom)) {
+  state.joinedRooms.unshift(queryRoom);
+}
+
+state.joinedRooms = uniqueRoomCodes(state.joinedRooms);
+if (state.activeRoomId && !state.joinedRooms.includes(state.activeRoomId)) {
+  state.activeRoomId = state.joinedRooms[0] || null;
+}
+
+function loadStoredValue(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function loadCookieValue(name) {
+  const prefix = `${encodeURIComponent(name)}=`;
+  const parts = String(document.cookie || "").split(/;\s*/);
+  for (const part of parts) {
+    if (part.startsWith(prefix)) {
+      return decodeURIComponent(part.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+function normalizeLanguage(value) {
+  const language = String(value || "").toLowerCase();
+  return language.startsWith("ru") ? "ru" : "en";
+}
+
 function translate(key, params = {}) {
   const language = state.language || "en";
   const dictionary = I18N[language] || I18N.en;
