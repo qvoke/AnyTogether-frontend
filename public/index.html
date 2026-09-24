@@ -2164,6 +2164,7 @@
     .sidebar .playlist-panel.is-collapsed .sidebar-playlist { display: none; }
     .history-panel { overflow: hidden; }
     .history-header { color: var(--text-2); }
+    #legacySeasonButtons { max-height: min(50vh, 320px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
     .main-center { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; overflow-x: hidden; }
     .search-ribbon { order: 1; padding: 7px 10px; border: 1px solid rgba(255,255,255,.05); border-radius: 12px; background: #171827; }
     .search-ribbon #searchButton { display: none; }
@@ -2217,13 +2218,16 @@
     .concept-room-action { display:flex; min-height:62px; flex-direction:column; align-items:center; justify-content:center; gap:5px; border-radius:10px; background:#1d1e2d; color:#f0efff; font-size:.66rem; line-height:1.05; text-align:center; }
     .concept-room-action svg { width:18px; height:18px; }
     .concept-room-action.danger { color:#f05b70; }
-    .concept-sidebar-panel { flex:1 1 0; min-height:0; overflow:hidden; transition:flex-basis .35s ease, flex-grow .35s ease; }
+    .concept-sidebar-panel { position:relative; display:block; flex:1 1 0; min-height:0; overflow:hidden; transition:flex-basis .35s ease, flex-grow .35s ease; }
     .concept-panel-header { display:flex; width:100%; min-height:52px; box-sizing:border-box; align-items:center; gap:9px; padding:0 16px; border:0; border-radius:12px; background:transparent; color:#f0efff; cursor:pointer; list-style:none; text-align:left; }
     .concept-panel-header::-webkit-details-marker { display:none; }
     .concept-panel-header > span:last-child { margin-left:auto; color:var(--accent-2); transition:transform .3s ease; }
     .concept-playlist-icon { color:var(--accent-2); font-size:1.1rem; }
     .concept-playlist-icon svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-    .concept-playlist-content { min-height:0; height:calc(100% - 52px); overflow:auto; padding:0 14px 14px; }
+    .concept-playlist-content { position:absolute; top:52px; right:0; bottom:0; left:0; min-height:0; box-sizing:border-box; overflow-x:hidden; overflow-y:scroll; padding:0 14px 14px; overscroll-behavior:contain; scrollbar-gutter:stable; }
+    .concept-playlist-content::-webkit-scrollbar { width:4px; }
+    .concept-playlist-content::-webkit-scrollbar-track { background:rgba(255,255,255,.04); border-radius:4px; }
+    .concept-playlist-content::-webkit-scrollbar-thumb { background:rgba(152,124,255,.55); border-radius:4px; }
     .concept-playlist-item { display:flex; align-items:center; gap:10px; margin-bottom:8px; padding:9px; border:1px solid rgba(255,255,255,.06); border-radius:10px; background:#1d1e2d; }
     .concept-playlist-item .playlist-top { display:flex; flex:1; min-width:0; align-items:center; gap:9px; }
     .concept-playlist-item-icon { display:grid; width:28px; height:28px; flex:0 0 28px; place-items:center; border-radius:8px; background:rgba(152,124,255,.14); color:var(--accent-2); }
@@ -2338,7 +2342,7 @@
     .concept-picker::-webkit-details-marker { display:none; }
     .concept-picker::marker { content:""; }
     .concept-up-next-controls, .concept-up-next-controls details { min-width:0; }
-    .concept-picker-menu { position:fixed; z-index:100; left:0; top:0; display:grid; width:max-content; min-width:0; max-width:calc(100vw - 34px); box-sizing:border-box; gap:6px; margin:0; padding:8px; border:1px solid rgba(255,255,255,.08); border-radius:9px; background:#202137; transform:none; overflow:hidden; }
+    .concept-picker-menu { position:fixed; z-index:100; left:0; top:0; display:grid; width:max-content; min-width:0; max-width:calc(100vw - 34px); max-height:min(50vh, 320px); box-sizing:border-box; gap:6px; margin:0; padding:8px; border:1px solid rgba(255,255,255,.08); border-radius:9px; background:#202137; transform:none; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; }
     #seriesPanel .concept-up-next-controls details { position:relative; }
     #seriesPanel .concept-up-next-controls .concept-picker-menu { top:auto; bottom:calc(100% + 6px); margin-top:0; }
     #seriesPanel .concept-up-next-controls .concept-picker-menu.is-fixed-positioned { bottom:auto; }

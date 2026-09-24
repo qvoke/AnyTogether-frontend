@@ -18,17 +18,26 @@ function alignPickerMenu(details) {
   requestAnimationFrame(() => {
     if (!details.open) return;
     const anchor = details.getBoundingClientRect();
-    const rect = menu.getBoundingClientRect();
     const edgePadding = 17;
+    const gap = 6;
+    const rect = menu.getBoundingClientRect();
     const minLeft = edgePadding;
     const maxLeft = Math.max(minLeft, window.innerWidth - rect.width - edgePadding);
     const centeredLeft = anchor.left + (anchor.width - rect.width) / 2;
     const left = Math.min(Math.max(centeredLeft, minLeft), maxLeft);
-    const aboveTop = anchor.top - rect.height - 6;
-    const top = aboveTop >= edgePadding ? aboveTop : anchor.bottom + 6;
+    const spaceAbove = Math.max(0, anchor.top - edgePadding - gap);
+    const spaceBelow = Math.max(0, window.innerHeight - anchor.bottom - edgePadding - gap);
+    const opensAbove = spaceAbove >= rect.height || spaceAbove >= spaceBelow;
+    const availableHeight = opensAbove ? spaceAbove : spaceBelow;
+    menu.style.maxHeight = `${availableHeight}px`;
+
+    const nextRect = menu.getBoundingClientRect();
+    const top = opensAbove
+      ? anchor.top - nextRect.height - gap
+      : anchor.bottom + gap;
 
     menu.style.left = `${left}px`;
-    menu.style.top = `${Math.max(edgePadding, top)}px`;
+    menu.style.top = `${Math.min(Math.max(edgePadding, top), window.innerHeight - edgePadding - nextRect.height)}px`;
     void menu.offsetWidth;
     menu.classList.add("is-picker-opening");
   });
@@ -42,16 +51,19 @@ function resetPickerMenu(details) {
   menu.style.removeProperty("left");
   menu.style.removeProperty("top");
   menu.style.removeProperty("bottom");
+  menu.style.removeProperty("max-height");
 }
 
+const pickerDetailsSelector = "#playlistPanel #seasonPicker, #seriesPanel .concept-up-next-controls details, #playerSeriesControls details";
+
 function closeOtherPickers(activeDetails) {
-  document.querySelectorAll("#seriesPanel .concept-up-next-controls details[open], #playerSeriesControls details[open]").forEach((details) => {
+  document.querySelectorAll(`${pickerDetailsSelector}[open]`).forEach((details) => {
     if (details !== activeDetails) details.removeAttribute("open");
   });
 }
 
 function initializePickerBehavior() {
-  const pickers = document.querySelectorAll("#seriesPanel .concept-up-next-controls details, #playerSeriesControls details");
+  const pickers = document.querySelectorAll(pickerDetailsSelector);
 
   pickers.forEach((details) => {
     details.addEventListener("toggle", () => {
@@ -65,9 +77,17 @@ function initializePickerBehavior() {
   });
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest("#seriesPanel .concept-up-next-controls details, #playerSeriesControls details")) return;
+    if (event.target.closest(pickerDetailsSelector)) return;
     pickers.forEach((details) => details.removeAttribute("open"));
   });
+
+  const repositionOpenPickers = () => {
+    pickers.forEach((details) => {
+      if (details.open) alignPickerMenu(details);
+    });
+  };
+  window.addEventListener("resize", repositionOpenPickers);
+  document.addEventListener("scroll", repositionOpenPickers, true);
 }
 
 function initializeRoomConcept() {
