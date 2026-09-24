@@ -274,6 +274,7 @@ const I18N = {
     leave: "Leave",
     renameRoom: "Rename room",
     deleteRoom: "Delete room",
+    privacy: "Privacy",
     showRoomCode: "Show room code",
     hideRoomCode: "Hide room code",
     noRoomSelected: "No room selected",
@@ -364,7 +365,17 @@ const I18N = {
     mute: "Mute",
     back10: "Back 10 seconds",
     forward10: "Forward 10 seconds",
-    downloadLog: "Download log"
+    downloadLog: "Download log",
+    creator: "Creator",
+    contentControlAccess: "Content control access",
+    participantActions: "Participant actions",
+    noMediaLoaded: "No media loaded",
+    offline: "Offline",
+    notInRoom: "Not in room",
+    loading: "Loading",
+    sync: "Sync {ms}ms",
+    auto: "Auto",
+    loadSeries: "Load a series to see upcoming episodes."
   },
   ru: {
     title: "AnyTogether - просмотр вместе",
@@ -404,6 +415,7 @@ const I18N = {
     leave: "Покинуть",
     renameRoom: "Переименовать комнату",
     deleteRoom: "Удалить комнату",
+    privacy: "Приватность",
     showRoomCode: "Показать код комнаты",
     hideRoomCode: "Скрыть код комнаты",
     noRoomSelected: "Комната не выбрана",
@@ -461,7 +473,7 @@ const I18N = {
     playlistEmpty: "Плейлист пуст.",
     playlistItem: "Элемент плейлиста",
     featurePlaybackTitle: "Синхронное воспроизведение",
-    featurePlaybackDescription: "Play, pause и seek мгновенно повторяются у всех участников комнаты.",
+    featurePlaybackDescription: "Воспроизведение, пауза и перемотка мгновенно повторяются у всех участников комнаты.",
     featureChatTitle: "Живой чат и люди",
     featureChatDescription: "Смотрите, кто смотрит, и реагируйте вместе в реальном времени, не уходя из плеера.",
     featurePlaylistTitle: "Сериалы и плейлист",
@@ -496,7 +508,17 @@ const I18N = {
     mute: "Выключить звук",
     back10: "Назад на 10 секунд",
     forward10: "Вперёд на 10 секунд",
-    downloadLog: "Скачать журнал"
+    downloadLog: "Скачать журнал",
+    creator: "Создатель",
+    contentControlAccess: "Доступ к управлению контентом",
+    participantActions: "Действия участника",
+    noMediaLoaded: "Медиа не загружено",
+    offline: "Не в сети",
+    notInRoom: "Не в комнате",
+    loading: "Загрузка",
+    sync: "Синхронизация: {ms} мс",
+    auto: "Авто",
+    loadSeries: "Загрузите сериал, чтобы увидеть доступные эпизоды."
   }
 };
 
@@ -1795,6 +1817,16 @@ function formatRelativeTime(timestamp) {
   return relativeTimeFormat.format(-Math.floor(delta / (24 * 60 * 60 * 1000)), "day");
 }
 
+function setConceptActionLabel(button, text) {
+  if (!button) return;
+  const icon = button.querySelector("svg");
+  if (!icon) return;
+  const label = document.createElement("span");
+  label.className = "concept-room-action-label";
+  label.textContent = text;
+  button.replaceChildren(icon, label);
+}
+
 function updateLanguageDependentText() {
   document.documentElement.lang = state.language || "en";
 
@@ -1944,6 +1976,11 @@ function updateLanguageDependentText() {
     const node = roomShell?.querySelector(selector);
     if (node) node.textContent = translate(key);
   });
+  const roomCodeLabel = roomShell?.querySelector(".concept-room-code-label");
+  if (roomCodeLabel) roomCodeLabel.textContent = translate("roomCodeLabel");
+  setConceptActionLabel(renameRoomButton, translate("renameRoom"));
+  setConceptActionLabel(document.getElementById("hideRoomButton"), translate("privacy"));
+  setConceptActionLabel(deleteActiveRoomButton, translate("deleteRoom"));
   roomShell?.querySelector("#seasonPanelTitle")?.replaceChildren(document.createTextNode(translate("seasons")));
   const historyHeader = roomShell?.querySelector("#historyPanel .concept-panel-header > span:nth-child(2)");
   if (historyHeader) historyHeader.textContent = translate("history");
@@ -1978,8 +2015,19 @@ function updateLanguageDependentText() {
 
   const searchResultsTitle = searchResultsWidget?.querySelector(".section-title");
   if (searchResultsTitle) {
-    searchResultsTitle.textContent = translate("searchResults");
+  searchResultsTitle.textContent = translate("searchResults");
   }
+
+  const playerIdleMessage = roomShell?.querySelector(".player-idle-state p");
+  if (playerIdleMessage) playerIdleMessage.textContent = translate("noMedia");
+  const diagnosticsDownloadButton = roomShell?.querySelector("#diagnosticsDownloadButton");
+  if (diagnosticsDownloadButton) diagnosticsDownloadButton.textContent = translate("downloadLog");
+  const settingsLabels = roomShell?.querySelectorAll("#playerSettingsPanel .settings-label") || [];
+  ["quality", "audioTrack", "speed", "pip"].forEach((key, index) => {
+    if (settingsLabels[index]) settingsLabels[index].textContent = translate(key);
+  });
+  const settingsPipButton = roomShell?.querySelector("#settingsPipBtn");
+  if (settingsPipButton) settingsPipButton.textContent = translate("enablePip");
 
   if (pageMode === "rooms") {
     renderRoomsAuthGate();
@@ -2575,7 +2623,7 @@ function renderSeriesPanel() {
     seriesEpisodesEl.textContent = "";
     const emptyState = document.createElement("div");
     emptyState.className = "concept-empty-episodes";
-    emptyState.textContent = "Load a series to see upcoming episodes.";
+    emptyState.textContent = translate("loadSeries");
     seriesEpisodesEl.appendChild(emptyState);
     if (qualityButtonsEl) qualityButtonsEl.textContent = "";
     seasonPicker?.removeAttribute("open");
@@ -2602,7 +2650,7 @@ function renderSeriesPanel() {
   const selectedEpisode = getSelectedEpisodeForActions();
   const selectedEpisodeIndex = selectedEpisode ? activeSeasonEpisodes.indexOf(selectedEpisode) + 1 : 0;
   const selectedEpisodeTitle = `Episode ${selectedEpisodeIndex > 0 ? selectedEpisodeIndex : 1}`;
-  const selectedTranslatorTitle = getSelectedTranslatorTitle() || "Auto";
+  const selectedTranslatorTitle = getSelectedTranslatorTitle() || translate("auto");
 
   seriesPanel.classList.remove("hidden");
   const seriesBanner = currentMedia.banner || currentMedia.backdrop || seriesContext?.banner || seriesContext?.backdrop || "";
@@ -2911,7 +2959,7 @@ function renderParticipants() {
     if (String(participant.role || "guest") === "host") {
       const hostBadge = document.createElement("span");
       hostBadge.className = "participant-status-icon participant-creator-icon";
-      hostBadge.title = "Creator";
+      hostBadge.title = translate("creator");
       hostBadge.innerHTML = createInlineIcon("crown");
       actions.appendChild(hostBadge);
     }
@@ -2919,7 +2967,7 @@ function renderParticipants() {
     if (String(participant.role || "guest") === "host" || participant.canManageContent !== false) {
       const accessBadge = document.createElement("span");
       accessBadge.className = "participant-status-icon participant-access-icon";
-      accessBadge.title = "Content control access";
+      accessBadge.title = translate("contentControlAccess");
       accessBadge.innerHTML = createInlineIcon("access");
       actions.appendChild(accessBadge);
     }
@@ -2928,8 +2976,8 @@ function renderParticipants() {
       const settingsButton = createIconButton(
         "gear",
         "participant-icon-btn settings-btn",
-        "Participant actions",
-        "Participant actions"
+        translate("participantActions"),
+        translate("participantActions")
       );
       settingsButton.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -2969,16 +3017,16 @@ function renderParticipants() {
     playbackIcon.className = `participant-playback-status ${syncClass} ${playbackIconKind === "loading" ? "is-loading" : ""} ${playbackIconKind === "empty" ? "is-empty" : ""}`;
     playbackIcon.dataset.playbackStatus = participantMenuKey;
     playbackIcon.dataset.playbackKind = playbackIconKind;
-    playbackIcon.title = playbackIconKind === "empty" ? "No media loaded" : playbackState;
+    playbackIcon.title = playbackIconKind === "empty" ? translate("noMediaLoaded") : playbackState;
     playbackIcon.textContent = playbackIconKind === "empty" ? "-" : "";
     if (playbackIconKind !== "empty") playbackIcon.innerHTML = createInlineIcon(playbackIconKind);
     status.appendChild(playbackIcon);
     const isLoading = isParticipantPlaybackLoading(participant);
     const statusText = presenceStatus === "offline"
-      ? "Offline"
+      ? translate("offline")
       : presenceStatus === "not-in-room"
-        ? "Not in room"
-        : !hasMedia ? "No media loaded" : isLoading ? "Loading" : `Sync ${syncMs}ms`;
+        ? translate("notInRoom")
+        : !hasMedia ? translate("noMediaLoaded") : isLoading ? translate("loading") : translate("sync", { ms: syncMs });
     status.appendChild(document.createTextNode(statusText));
     nameRow.appendChild(status);
 
