@@ -1,5 +1,6 @@
 import enTranslations from "./locales/en.js";
 import ruTranslations from "./locales/ru.js";
+import { applyTmdbTitleToMedia, resolveLocalizedTitle } from "./tmdb-localization.js";
 
 const EXTENSION_SEARCH_REQUEST = "WT_SEARCH_REQUEST";
 const EXTENSION_RESOLVE_REQUEST = "WT_RESOLVE_PAGE_URL";
@@ -297,6 +298,20 @@ function translate(key, params = {}) {
   });
 }
 
+function getLocalizedSeasonTitle(season) {
+  const seasonNumber = Number(season?.seasonId ?? season?.seasonNumber);
+  const fallback = Number.isFinite(seasonNumber)
+    ? translate("season") + " " + seasonNumber
+    : translate("season");
+  const title = String(season?.tmdbTitle || season?.title || "").trim();
+
+  if (!title) return fallback;
+  if (/^(?:season|сезон)\s*\d+$/iu.test(title) || /^\d+\s*(?:season|сезон)$/iu.test(title)) {
+    return fallback;
+  }
+  return title;
+}
+
 window.__translateUi = (key, fallback = key, params = {}) => translate(key, params) || fallback;
 
 window.__settingsGetAudioTrackLabel = function() {
@@ -342,6 +357,11 @@ function setLanguage(language) {
   storeValue(STORAGE_KEYS.language, nextLanguage);
   updateLanguageDependentText();
   renderAll();
+  const activeRoom = getActiveRoomState();
+  if (activeRoom?.currentMedia) {
+    activeRoom.currentMedia.artLookupKey = null;
+    void enrichCurrentMediaArt(activeRoom);
+  }
   if (pageMode === "rooms") {
     renderRoomsAuthGate();
     renderRoomsDirectory();
@@ -381,6 +401,20 @@ function getTmdbLanguage() {
     return `${base}-${region.toUpperCase()}`;
   }
   return "en-US";
+}
+
+function getLocalizedTmdbTitle(media) {
+  const sourceTitle = getTmdbSeriesTitle(media);
+  const trace = [];
+  const result = resolveLocalizedTitle({
+    sourceTitle,
+    tmdbTitle: media?.tmdbTitle,
+    tmdbTitleLanguage: media?.tmdbTitleLanguage,
+    requestedLanguage: getTmdbLanguage(),
+    trace
+  });
+  window.__lastTmdbLocalizationTrace = result;
+  return result.source === "tmdb" ? result.displayTitle : null;
 }
 
 function resolveBackendWsUrl(path = "/ws") {
@@ -926,6 +960,7 @@ function upsertRoomStateFromSnapshot(roomId, snapshot) {
         masterPlaylistUrl: mediaForMerge.masterPlaylistUrl || existing.currentMedia?.masterPlaylistUrl || null,
         sourcePageUrl: mediaForMerge.sourcePageUrl || existing.currentMedia?.sourcePageUrl || null,
         tmdbTitle: mediaForMerge.tmdbTitle || existing.currentMedia?.tmdbTitle || null,
+        tmdbTitleLanguage: mediaForMerge.tmdbTitleLanguage || existing.currentMedia?.tmdbTitleLanguage || null,
         tmdbLookupTitle: mediaForMerge.tmdbLookupTitle || existing.currentMedia?.tmdbLookupTitle || null,
         tmdbLanguage: mediaForMerge.tmdbLanguage || existing.currentMedia?.tmdbLanguage || null,
         artLookupKey: mediaForMerge.artLookupKey || existing.currentMedia?.artLookupKey || null,
@@ -2366,12 +2401,12 @@ function renderSeriesPanel() {
   const activeSeasonEpisodes = getEpisodesForSeason(activeSeason, seriesContext);
   const currentSeasonId = Number(seriesContext?.currentSeasonId);
   const currentEpisodeId = Number(seriesContext?.currentEpisodeId);
-  const mediaTitle = currentMedia.tmdbTitle || currentMedia.title || seriesContext?.title || "";
+  const mediaTitle = getLocalizedTmdbTitle(currentMedia) || currentMedia.title || seriesContext?.title || "";
   const { title, year } = extractMediaTitleAndYearSafe(mediaTitle);
   const displayYear = Number.isFinite(Number(seriesContext?.year))
     ? String(Number(seriesContext.year))
     : year;
-  const selectedSeasonTitle = activeSeason?.title || `Season ${activeSeason?.seasonId || ""}`;
+  const selectedSeasonTitle = getLocalizedSeasonTitle(activeSeason);
   const selectedEpisode = getSelectedEpisodeForActions();
   const selectedEpisodeIndex = selectedEpisode ? activeSeasonEpisodes.indexOf(selectedEpisode) + 1 : 0;
   const selectedEpisodeTitle = `Episode ${selectedEpisodeIndex > 0 ? selectedEpisodeIndex : 1}`;
@@ -2425,7 +2460,7 @@ function renderSeriesPanel() {
     seasons,
     ui.seasonId,
     (season) => season.seasonId,
-    (season) => season.title || `Season ${season.seasonId}`,
+    (season) => getLocalizedSeasonTitle(season),
     (season) => {
       roomState.ui.seasonId = season.seasonId;
       const nextEpisode = Array.isArray(season.episodes) ? season.episodes[0] : null;
@@ -3052,7 +3087,7 @@ function renderPlaylist() {
   const seasons = getVisibleSeasons(roomState?.currentMedia?.seriesContext);
   if (seasons.length > 0) {
     const seasonPanelTitle = document.getElementById("seasonPanelTitle");
-    if (seasonPanelTitle) seasonPanelTitle.textContent = cleanTmdbDisplayTitle(roomState.currentMedia.tmdbTitle || getTmdbSeriesTitle(roomState.currentMedia)) || translate("seasons");
+    if (seasonPanelTitle) seasonPanelTitle.textContent = cleanTmdbDisplayTitle(getLocalizedTmdbTitle(roomState.currentMedia) || getTmdbSeriesTitle(roomState.currentMedia)) || translate("seasons");
     const selectedSeasonId = Number(roomState.ui?.seasonId);
     seasons.forEach((season) => {
       const card = document.createElement("button");
@@ -3065,7 +3100,7 @@ function renderPlaylist() {
       const copy = document.createElement("div");
       const name = document.createElement("div");
       name.className = "season-name";
-      name.textContent = season.tmdbTitle || season.title || `${translate("season")} ${season.seasonId}`;
+      name.textContent = getLocalizedSeasonTitle(season);
       const meta = document.createElement("div");
       meta.className = "season-meta";
       const episodeCount = Array.isArray(season.episodes) ? season.episodes.length : 0;
@@ -4175,6 +4210,7 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
     sourcePageUrl: nextSourcePageUrl,
     title: payload.title || nextSeriesContext?.title || (sameMediaContext ? previousMedia?.title : null) || null,
     tmdbTitle: sameMediaContext ? previousMedia?.tmdbTitle || null : null,
+    tmdbTitleLanguage: sameMediaContext ? previousMedia?.tmdbTitleLanguage || null : null,
     tmdbLookupTitle: sameMediaContext ? previousMedia?.tmdbLookupTitle || null : null,
     tmdbLanguage: sameMediaContext ? previousMedia?.tmdbLanguage || null : null,
     artLookupKey: sameMediaContext ? previousMedia?.artLookupKey || null : null,
@@ -4276,8 +4312,9 @@ async function enrichCurrentMediaArt(roomState) {
   });
   if (!media || !title) return;
   media.tmdbLookupTitle ||= title;
-  if (media.tmdbLanguage && media.tmdbLanguage !== tmdbLanguage) {
+  if (media.tmdbTitleLanguage !== tmdbLanguage) {
     media.tmdbTitle = null;
+    media.artLookupKey = null;
     media.tmdbContextBroadcastSignature = null;
     for (const season of media.seriesContext?.seasons || []) season.tmdbLookupDone = false;
   }
@@ -4289,29 +4326,37 @@ async function enrichCurrentMediaArt(roomState) {
   if (media.artLookupKey === lookupKey && !needsEpisodes) return;
   media.artLookupKey = lookupKey;
   try {
-    await enrichSeriesEpisodes(roomState);
+    const episodeEnrichment = enrichSeriesEpisodes(roomState);
+    const mediaArtRequest = needsArt
+      ? fetch(resolveBackendUrl(`/api/media-art?query=${encodeURIComponent(title)}&language=${encodeURIComponent(getTmdbLanguage())}`))
+      : null;
+
+    if (mediaArtRequest) {
+      const response = await mediaArtRequest;
+      console.log("[TMDB] Media search response", { title, status: response.status, url: response.url });
+      if (roomState.currentMedia === media && response.ok) {
+        const result = await response.json();
+        const match = Array.isArray(result.results) ? result.results[0] : null;
+        if (match) {
+          media.poster ||= match.poster;
+          media.banner ||= match.banner;
+          media.backdrop ||= match.banner;
+          const trace = [];
+          const localizedTitle = applyTmdbTitleToMedia(media, match, tmdbLanguage, trace);
+          window.__lastTmdbLocalizationTrace = localizedTitle;
+        }
+        if (state.activeRoomId === roomState.code) {
+          renderPlaylist();
+          renderSeriesPanel();
+        }
+      }
+    }
+
+    await episodeEnrichment;
     if (roomState.currentMedia !== media) return;
     broadcastEnrichedSeriesContext(roomState);
     if (state.activeRoomId === roomState.code) renderPlaylist();
-    if (!needsArt) {
-      if (state.activeRoomId === roomState.code) renderSeriesPanel();
-      return;
-    }
-    const response = await fetch(resolveBackendUrl(`/api/media-art?query=${encodeURIComponent(title)}&language=${encodeURIComponent(getTmdbLanguage())}`));
-    console.log("[TMDB] Media search response", { title, status: response.status, url: response.url });
-    if (roomState.currentMedia !== media) return;
-    if (!response.ok) return;
-    const result = await response.json();
-    const match = Array.isArray(result.results) ? result.results[0] : null;
-    if (!match) {
-      if (state.activeRoomId === roomState.code) renderSeriesPanel();
-      return;
-    }
-    media.poster ||= match.poster;
-    media.banner ||= match.banner;
-    media.backdrop ||= match.banner;
-    media.tmdbTitle ||= match.title || null;
-    if (state.activeRoomId === roomState.code) renderSeriesPanel();
+    if (!needsArt && state.activeRoomId === roomState.code) renderSeriesPanel();
   } catch {
     media.artLookupKey = null;
   }
@@ -4493,6 +4538,7 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
     banner: sameMediaContext ? previousMedia?.banner || null : null,
     backdrop: sameMediaContext ? previousMedia?.backdrop || null : null,
     tmdbTitle: sameMediaContext ? previousMedia?.tmdbTitle || null : null,
+    tmdbTitleLanguage: sameMediaContext ? previousMedia?.tmdbTitleLanguage || null : null,
     tmdbLookupTitle: sameMediaContext ? previousMedia?.tmdbLookupTitle || null : null,
     tmdbLanguage: sameMediaContext ? previousMedia?.tmdbLanguage || null : null,
     artLookupKey: sameMediaContext ? previousMedia?.artLookupKey || null : null,
