@@ -353,28 +353,6 @@
       flex-wrap: wrap;
     }
 
-    .hero-trust {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 0.8rem;
-      color: var(--muted);
-    }
-    .hero-trust-avatars {
-      display: flex;
-    }
-    .hero-trust-avatars span {
-      width: 22px; height: 22px;
-      border-radius: 50%;
-      border: 2px solid var(--bg);
-      margin-left: -6px;
-      display: grid;
-      place-items: center;
-      font-size: 0.55rem;
-      font-weight: 800;
-    }
-    .hero-trust-avatars span:first-child { margin-left: 0; }
-
     /* HERO right: App mockup */
     .hero-right {
       display: flex;
@@ -2982,29 +2960,6 @@
       text-align: left;
     }
 
-    .hero-trust {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-top: 8px;
-    }
-    .hero-trust-avatars {
-      display: flex;
-    }
-    .hero-trust-avatars span {
-      width: 22px; height: 22px;
-      border-radius: 50%;
-      border: 2px solid var(--bg);
-      margin-left: -6px;
-      display: grid;
-      place-items: center;
-      font-size: 0.55rem;
-      font-weight: 800;
-    }
-    .hero-trust-avatars span:first-child { margin-left: 0; }
-
     /* FLOATING DECORATIVE WIDGETS */
     .floating-widgets-wrapper {
       position: absolute;
@@ -3287,6 +3242,7 @@
       border: 1px solid rgba(255, 255, 255, 0.04);
       display: grid;
       place-items: center;
+      text-align: center;
       font-size: 0.75rem;
       font-weight: 700;
       color: var(--text-2);
@@ -3300,14 +3256,14 @@
       transform: scale(1.04);
     }
 
-    /* Playlist visualization */
-    .playlist-demo {
+    /* History visualization */
+    .history-demo {
       display: flex;
       flex-direction: column;
       gap: 6px;
       margin-top: 10px;
     }
-    .playlist-demo-item {
+    .history-demo-item {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -3317,10 +3273,16 @@
       border-radius: 8px;
       font-size: 0.74rem;
     }
-    .playlist-demo-item.active {
+    .history-demo-item.active {
       background: rgba(124, 93, 250, 0.08);
       border-color: rgba(124, 93, 250, 0.18);
       color: var(--accent-2);
+    }
+    .history-demo-item span {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 0.66rem;
+      white-space: nowrap;
     }
 
     /* BUTTONS */
@@ -3454,16 +3416,6 @@
       </div>
     </div>
 
-    <!-- Trust Pile -->
-    <div class="hero-trust">
-      <div class="hero-trust-avatars">
-        <span style="background:linear-gradient(135deg,#7c5dfa,#c084fc); color:#fff;">A</span>
-        <span style="background:linear-gradient(135deg,#34d399,#059669); color:#fff;">M</span>
-        <span style="background:linear-gradient(135deg,#38bdf8,#3b82f6); color:#fff;">J</span>
-        <span style="background:linear-gradient(135deg,#fbbf24,#f59e0b); color:#fff;">K</span>
-      </div>
-      <span>Join thousands watching together right now</span>
-    </div>
   </div>
 
   <!-- Decorative floating widgets -->
@@ -3499,13 +3451,13 @@
       </div>
       <div class="widget-chat-messages">
         <div class="widget-chat-bubble">
-          <b>Alex</b> omg this scene is incredible! 🔥
+          <b>Alex</b> nahhh that plot twist was wild 💀
         </div>
         <div class="widget-chat-bubble">
-          <b>Maria</b> wait, did you pause?
+          <b>Maria</b> chat, are we seeing this rn? 👀
         </div>
         <div class="widget-chat-bubble">
-          <b>Jake</b> synchronized perfectly! 👍
+          <b>Jake</b> the vibes are immaculate ✨
         </div>
       </div>
     </div>
@@ -3543,13 +3495,13 @@
         <p>React, discuss, and joke with your friends in real-time. The sidebar integrates chat and member lists seamlessly, without blocking the video stream.</p>
         <div class="widget-chat-messages" style="margin-top: 15px;">
           <div class="widget-chat-bubble">
-            <b>Alex</b> setup was so fast!
+            <b>Alex</b> this setup is actually so clean
           </div>
           <div class="widget-chat-bubble">
-            <b>Maria</b> yeah, one click and we are in.
+            <b>Maria</b> say less, queueing the next one
           </div>
           <div class="widget-chat-bubble">
-            <b>Jake</b> love the dark theme 💜
+            <b>Jake</b> we're so locked in rn 🎬
           </div>
         </div>
       </div>
@@ -3561,14 +3513,15 @@
         <p>Our browser extension automatically detects streaming video URLs on any web page, allowing you to load them directly into your room in one click.</p>
       </div>
 
-      <!-- Card 4: Playlist Queue -->
+      <!-- Card 4: Watch History -->
       <div class="bento-card">
-        <span class="bento-icon">🎞️</span>
-        <h3>Playlists &amp; Queues</h3>
-        <p>Add multiple media items, order them, and let the session auto-play. Queue up whole seasons or playlists with ease.</p>
-        <div class="playlist-demo">
-          <div class="playlist-demo-item active">▶ breaking_bad_s03e07.mp4</div>
-          <div class="playlist-demo-item">📁 breaking_bad_s03e08.mp4</div>
+        <span class="bento-icon">◷</span>
+        <h3>Watch History</h3>
+        <p>Pick up where you left off with a quick view of recently watched movies, shows, and episodes across your rooms.</p>
+        <div class="history-demo">
+          <div class="history-demo-item active">▶ Severance · S02E04 <span>42 min ago</span></div>
+          <div class="history-demo-item">🎬 Dune: Part Two <span>Yesterday</span></div>
+          <div class="history-demo-item">📺 The Bear · S03E02 <span>3 days ago</span></div>
         </div>
       </div>
 
@@ -3576,15 +3529,11 @@
       <div class="bento-card wide" style="background:linear-gradient(135deg,rgba(56,189,248,0.08),rgba(124,93,250,0.04))">
         <span class="bento-icon">🌐</span>
         <h3>Any Stream Source Supported</h3>
-        <p>AnyTogether handles direct video files, HLS streams, DASH feeds, and popular online video platforms right out of the box.</p>
+        <p>AnyTogether handles direct media files, HLS streams, and browser-detected sources right out of the box.</p>
         <div class="platform-grid">
-          <div class="platform-item">YouTube</div>
-          <div class="platform-item">Twitch</div>
-          <div class="platform-item">SoundCloud</div>
-          <div class="platform-item">Vimeo</div>
+          <div class="platform-item">Websites Media Scrobbler</div>
           <div class="platform-item">HLS (.m3u8)</div>
-          <div class="platform-item">Direct MP4</div>
-          <div class="platform-item">DASH (.mpd)</div>
+          <div class="platform-item">Direct Media URLs</div>
           <div class="platform-item">WebM / Ogg</div>
         </div>
       </div>
