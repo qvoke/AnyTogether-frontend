@@ -1559,9 +1559,15 @@ function updateLanguageDependentText() {
     brandText.innerHTML = "Any<b>Together</b>";
   });
 
-  roomsLinks.forEach((link) => {
+  document.querySelectorAll('[data-topbar-rooms-link], a[href*="?page=rooms"]').forEach((link) => {
     link.textContent = translate("rooms");
   });
+  document.querySelectorAll(".shared-platform-button").forEach((button) => {
+    const label = button.querySelector("span:last-child");
+    if (label) label.textContent = translate("choosePlatform");
+    button.setAttribute("aria-label", translate("choosePlatform"));
+  });
+  window.__refreshConnectionStateLabel?.();
   lastRoomButtons.forEach((button) => {
     button.title = translate("returnLastRoom");
     button.innerHTML = `${translate("lastRoom")} &gt;`;
@@ -2859,10 +2865,10 @@ function refreshParticipantSyncIndicators() {
     const text = status.lastChild;
     if (text?.nodeType === Node.TEXT_NODE) {
       text.textContent = presenceStatus === "offline"
-        ? "Offline"
+        ? translate("offline")
         : presenceStatus === "not-in-room"
-          ? "Not in room"
-          : !roomState.currentMedia?.mediaUrl ? "No media loaded" : isLoading ? "Loading" : `Sync ${syncMs}ms`;
+          ? translate("notInRoom")
+          : !roomState.currentMedia?.mediaUrl ? translate("noMediaLoaded") : isLoading ? translate("loading") : translate("sync", { ms: syncMs });
     }
   });
 }
@@ -2888,7 +2894,7 @@ function refreshParticipantPlaybackIndicators() {
     }
     icon.classList.toggle("is-loading", playbackIconKind === "loading");
     icon.classList.toggle("is-empty", playbackIconKind === "empty");
-    icon.title = playbackIconKind === "empty" ? "No media loaded" : playbackState;
+    icon.title = playbackIconKind === "empty" ? translate("noMediaLoaded") : playbackState;
   });
 }
 

@@ -390,7 +390,7 @@ function showSettingsSubMenu(type) {
 
   const back = document.createElement('div');
   back.className = 'settings-nav-row';
-  back.innerHTML = '<span class="settings-nav-back-icon">❮</span><span class="settings-nav-label">Back</span>';
+  back.innerHTML = `<span class="settings-nav-back-icon">❮</span><span class="settings-nav-label">${uiText('back', 'Back')}</span>`;
   back.addEventListener('click', (event) => {
     event.stopPropagation();
     showSettingsMainMenu();

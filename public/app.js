@@ -44,6 +44,7 @@ const state = {
   clockOffsetMs: 0,
   connection: null,
   connectionGeneration: 0,
+  connectionLabel: null,
   hls: null,
   lastHlsRecoveryAt: 0,
   lastSyncErrorMs: 0,
@@ -164,10 +165,21 @@ function recordHlsFragmentEvent(type, data) {
 }
 
 function setConnectionState(label) {
+  state.connectionLabel = label;
   if (elements.connectionState) {
-    elements.connectionState.textContent = label;
+    const translationKey = {
+      Connected: "connected",
+      Connecting: "connecting",
+      Reconnecting: "reconnecting",
+      Offline: "offline"
+    }[label];
+    elements.connectionState.textContent = translationKey
+      ? window.__translateUi?.(translationKey, label) || label
+      : label;
   }
 }
+
+window.__refreshConnectionStateLabel = () => setConnectionState(state.connectionLabel);
 
 function setPlaybackState() {
   if (!elements.player || !elements.playbackState) {
@@ -176,7 +188,9 @@ function setPlaybackState() {
   const paused = state.roomState?.media
     ? state.roomState.playback.paused
     : elements.player.paused;
-  elements.playbackState.textContent = paused ? "Paused" : "Playing";
+  elements.playbackState.textContent = paused
+    ? window.__translateUi?.("paused", "Paused") || "Paused"
+    : window.__translateUi?.("playing", "Playing") || "Playing";
 }
 
 function setPlaybackBlocked(blocked) {
@@ -422,7 +436,8 @@ function applySnapshot(nextState, serverTimeMs) {
     elements.revisionLabel.textContent = String(nextState.version);
   }
   if (elements.currentMediaLabel) {
-    elements.currentMediaLabel.textContent = nextState.media?.url || "No media";
+    elements.currentMediaLabel.textContent = nextState.media?.url ||
+      window.__translateUi?.("noMedia", "No media") || "No media";
   }
 
   if (nextState.media?.id !== previousSourceId) {

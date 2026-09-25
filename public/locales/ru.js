@@ -106,6 +106,11 @@ export default {
     playlistFew: "элемента плейлиста",
     playlistMany: "элементов плейлиста",
     noMedia: "Нет медиа",
+    connected: "Подключено",
+    connecting: "Подключение",
+    reconnecting: "Переподключение",
+    paused: "Пауза",
+    playing: "Воспроизведение",
     roomInfo: "Информация о комнате",
     choosePlatform: "Выбрать платформу",
     sniffer: "Перехватчик медиа",
@@ -137,7 +142,7 @@ export default {
     offline: "Не в сети",
     notInRoom: "Не в комнате",
     loading: "Загрузка",
-    sync: "Синхронизация: {ms} мс",
+    sync: "Синхр. {ms}мс",
     auto: "Авто",
     loadSeries: "Загрузите сериал, чтобы увидеть доступные эпизоды."
 };
