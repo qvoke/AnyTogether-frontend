@@ -4420,6 +4420,7 @@ async function enrichSeriesEpisodes(roomState) {
   const media = roomState?.currentMedia;
   const context = media?.seriesContext;
   const title = getTmdbLookupTitle(media);
+  const tmdbTvId = Number(media?.tmdbTvId);
   console.log("[TMDB] Episode enrichment requested", {
     roomId: roomState?.code || null,
     title,
@@ -4430,65 +4431,31 @@ async function enrichSeriesEpisodes(roomState) {
   if (!context || !title) return;
   const seasons = Array.isArray(context.seasons) ? context.seasons : [];
   try {
-    const seasonsEndpoint = resolveBackendUrl(`/api/tv-seasons?query=${encodeURIComponent(title)}&language=${encodeURIComponent(getTmdbLanguage())}`);
-    const seasonsResponse = await fetch(seasonsEndpoint);
-    if (seasonsResponse.ok) {
-      const seasonsResult = await seasonsResponse.json();
-      const tmdbSeasons = new Map((seasonsResult.seasons || []).map((season) => [Number(season.seasonId), season]));
-      for (const tmdbSeason of tmdbSeasons.values()) {
-        if (tmdbSeason.seasonId < 0 || seasons.some((season) => Number(season.seasonId) === Number(tmdbSeason.seasonId))) continue;
-        seasons.push({
-          seasonId: tmdbSeason.seasonId,
-          title: tmdbSeason.title,
-          tmdbTitle: tmdbSeason.title,
-          airDate: tmdbSeason.airDate || null,
-          poster: tmdbSeason.poster || null,
-          tmdbEpisodeCount: tmdbSeason.episodeCount || null,
-          episodes: []
-        });
-      }
-      for (const season of seasons) {
-        const tmdbSeason = tmdbSeasons.get(Number(season.seasonId));
-        if (!tmdbSeason) continue;
-        season.title = tmdbSeason.title || season.title;
-        season.tmdbTitle = tmdbSeason.title || season.tmdbTitle || null;
-        season.airDate = tmdbSeason.airDate || season.airDate || null;
-        season.poster = tmdbSeason.poster || season.poster || null;
-        season.tmdbEpisodeCount = tmdbSeason.episodeCount || season.tmdbEpisodeCount || null;
-      }
-      const tmdbSeasonOrder = new Map((seasonsResult.seasons || []).map((season, index) => [Number(season.seasonId), index]));
-      seasons.sort((left, right) => {
-        const leftOrder = tmdbSeasonOrder.get(Number(left.seasonId));
-        const rightOrder = tmdbSeasonOrder.get(Number(right.seasonId));
-        return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER);
-      });
-      if (state.activeRoomId === roomState.code) renderSeriesPanel();
+    const tvIdQuery = Number.isFinite(tmdbTvId) && tmdbTvId > 0 ? `&tvId=${encodeURIComponent(tmdbTvId)}` : "";
+    const endpoint = resolveBackendUrl(`/api/tv-context?query=${encodeURIComponent(title)}&language=${encodeURIComponent(getTmdbLanguage())}${tvIdQuery}`);
+    const response = await fetch(endpoint);
+    if (!response.ok || roomState.currentMedia !== media) return;
+    const result = await response.json();
+    if (Number.isFinite(Number(result.tvId)) && Number(result.tvId) > 0) media.tmdbTvId = Number(result.tvId);
+    const tmdbSeasons = new Map((result.seasons || []).map((season) => [Number(season.seasonId), season]));
+    for (const tmdbSeason of tmdbSeasons.values()) {
+      if (tmdbSeason.seasonId < 0 || seasons.some((season) => Number(season.seasonId) === Number(tmdbSeason.seasonId))) continue;
+      seasons.push({ seasonId: tmdbSeason.seasonId, title: tmdbSeason.title, tmdbTitle: tmdbSeason.title, airDate: tmdbSeason.airDate || null, poster: tmdbSeason.poster || null, tmdbEpisodeCount: tmdbSeason.episodeCount || null, episodes: [] });
     }
-  } catch (error) {
-    console.warn("TMDB season list lookup failed", error);
-  }
-  for (const season of seasons) {
-    const seasonNumber = Number(season.seasonId ?? season.seasonNumber);
-    if (!Number.isFinite(seasonNumber) || seasonNumber < 0 || season.tmdbLookupDone) continue;
-    season.tmdbLookupDone = true;
-    try {
-      const endpoint = resolveBackendUrl(`/api/tv-episodes?query=${encodeURIComponent(title)}&season=${seasonNumber}&language=${encodeURIComponent(getTmdbLanguage())}`);
-      console.log("[TMDB] Episode search request", { title, season: seasonNumber, url: endpoint });
-      const response = await fetch(endpoint);
-      console.log("[TMDB] Episode search response", { title, season: seasonNumber, status: response.status, url: response.url });
-      if (!response.ok) continue;
-      if (roomState.currentMedia !== media) return;
-      const result = await response.json();
-      if (result.season) {
-        season.title = result.season.title || season.title;
-        season.tmdbTitle = result.season.title || season.tmdbTitle || null;
-        season.airDate = result.season.airDate || season.airDate || null;
-        season.poster = result.season.poster || season.poster || null;
-        season.tmdbEpisodeCount = result.season.episodeCount || season.tmdbEpisodeCount || null;
-      }
-      state.tmdbSeasonCache.set(`${title.toLowerCase()}:${seasonNumber}`, Array.isArray(result.episodes) ? result.episodes : []);
-      const byNumber = new Map((result.episodes || []).map((episode) => [Number(episode.episodeNumber), episode]));
+    for (const season of seasons) {
+      const tmdbSeason = tmdbSeasons.get(Number(season.seasonId));
+      season.tmdbLookupDone = true;
+      if (!tmdbSeason) continue;
+      season.title = tmdbSeason.title || season.title;
+      season.tmdbTitle = tmdbSeason.title || season.tmdbTitle || null;
+      season.airDate = tmdbSeason.airDate || season.airDate || null;
+      season.poster = tmdbSeason.poster || season.poster || null;
+      season.tmdbEpisodeCount = tmdbSeason.episodeCount || season.tmdbEpisodeCount || null;
+      const tmdbEpisodes = Array.isArray(tmdbSeason.episodes) ? tmdbSeason.episodes : [];
+      state.tmdbSeasonCache.set(`${title.toLowerCase()}:${season.seasonId}`, tmdbEpisodes);
+      const byNumber = new Map(tmdbEpisodes.map((episode) => [Number(episode.episodeNumber), episode]));
       const episodes = getEpisodesForSeason(season, context);
+      const seasonNumber = Number(season.seasonId ?? season.seasonNumber);
       let matchedCount = 0;
       for (const [index, episode] of episodes.entries()) {
         const episodeNumber = getEpisodeNumber(episode, index);
@@ -4504,13 +4471,13 @@ async function enrichSeriesEpisodes(roomState) {
         matchedCount += 1;
       }
       console.log("[TMDB] Episodes matched", { title, season: seasonNumber, sourceCount: episodes.length, tmdbCount: byNumber.size, matchedCount });
-      if (state.activeRoomId === roomState.code) {
-        renderSeriesPanel();
-        renderPlaylist();
-      }
-    } catch {
-      season.tmdbLookupDone = false;
     }
+  } catch (error) {
+    console.warn("TMDB context lookup failed", error);
+  }
+  if (state.activeRoomId === roomState.code) {
+    renderSeriesPanel();
+    renderPlaylist();
   }
 }
 
