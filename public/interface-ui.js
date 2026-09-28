@@ -116,9 +116,12 @@ const activeRoomTitle = document.getElementById("activeRoomTitle");
 const activeRoomCodeButton = currentRoomShell?.querySelector("#activeRoomCodeButton") || document.getElementById("activeRoomCodeButton");
 const activeRoomCodeValue = currentRoomShell?.querySelector("#activeRoomCodeValue") || document.getElementById("activeRoomCodeValue");
 const activeRoomCodeToggleButton = currentRoomShell?.querySelector("#activeRoomCodeToggleButton") || document.getElementById("activeRoomCodeToggleButton");
+const copyRoomCodeButton = currentRoomShell?.querySelector("#sidebarCopyCodeBtn") || document.getElementById("sidebarCopyCodeBtn");
 const renameRoomButton = document.getElementById("renameRoomButton");
 const deleteActiveRoomButton = document.getElementById("deleteActiveRoomButton");
 const leaveRoomButton = document.getElementById("leaveRoomButton");
+const roomActionGroup = currentRoomShell?.querySelector(".concept-room-actions");
+const roomPrivacyButton = currentRoomShell?.querySelector("#roomPrivacyButton");
 const sessionDuration = document.getElementById("sessionDuration");
 const roomStatus = document.getElementById("roomStatus");
 const currentMediaBadge = document.getElementById("currentMediaBadge");
@@ -745,6 +748,24 @@ function createInlineIcon(kind) {
     `;
   }
 
+  if (kind === "lock") {
+    return `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <rect x="5" y="10" width="14" height="10" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </svg>
+    `;
+  }
+
+  if (kind === "globe") {
+    return `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c2.4 2.4 3.6 5.4 3.6 9S14.4 18.6 12 21c-2.4-2.4-3.6-5.4-3.6-9S9.6 5.4 12 3Z" />
+      </svg>
+    `;
+  }
+
   if (kind === "gear") {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -922,6 +943,7 @@ function ensureRoomState(roomId) {
     chat: [],
     playlist: [],
     currentMedia: null,
+    isPrivate: false,
     currentPlayback: { state: "paused", time: 0, updatedAt: Date.now() },
     ui: {
       seasonId: null,
@@ -971,6 +993,7 @@ function upsertRoomStateFromSnapshot(roomId, snapshot) {
 
   existing.code = snapshot.code || roomId;
   existing.title = snapshot.title || existing.title || "Room";
+  existing.isPrivate = Boolean(snapshot.isPrivate);
   existing.createdAt = Number.isFinite(snapshot.createdAt) ? snapshot.createdAt : existing.createdAt;
   existing.sessionStartedAt = Number.isFinite(snapshot.sessionStartedAt)
     ? snapshot.sessionStartedAt
@@ -1729,16 +1752,23 @@ function updateLanguageDependentText() {
     ["#conceptPlatformButton span:last-child", "choosePlatform"],
     ["#snifferToggle", "sniffer"],
     ["#rp-chat .concept-panel-title", "chat"],
-    [".participants-widget .concept-panel-title", "participants"],
     [".concept-invite-button", "invite"]
   ];
   roomTextBindings.forEach(([selector, key]) => {
     const node = roomShell?.querySelector(selector);
     if (node) node.textContent = translate(key);
   });
+  const participantsTitle = roomShell?.querySelector(".participants-widget .concept-panel-title");
+  if (participantsTitle) {
+    const count = participantsTitle.querySelector("#participantsCount");
+    participantsTitle.replaceChildren(document.createTextNode(`${translate("participants")}:  `));
+    if (count) participantsTitle.appendChild(count);
+  }
   const roomCodeLabel = roomShell?.querySelector(".concept-room-code-label");
   if (roomCodeLabel) roomCodeLabel.textContent = translate("roomCodeLabel");
-  setConceptActionLabel(renameRoomButton, translate("renameRoom"));
+  if (!renameRoomButton?.classList.contains("concept-room-rename")) {
+    setConceptActionLabel(renameRoomButton, translate("renameRoom"));
+  }
   setConceptActionLabel(document.getElementById("hideRoomButton"), translate("privacy"));
   setConceptActionLabel(deleteActiveRoomButton, translate("deleteRoom"));
   roomShell?.querySelector("#seasonPanelTitle")?.replaceChildren(document.createTextNode(translate("seasons")));
@@ -1766,6 +1796,10 @@ function updateLanguageDependentText() {
   renameRoomButton.title = translate("renameRoom");
   renameRoomButton.setAttribute("aria-label", translate("renameRoom"));
   activeRoomCodeButton.title = translate("copyRoomCode");
+  if (copyRoomCodeButton) {
+    copyRoomCodeButton.title = translate("copyRoomCode");
+    copyRoomCodeButton.setAttribute("aria-label", translate("copyRoomCode"));
+  }
   if (activeRoomCodeToggleButton) {
     const roomCode = getActiveRoomState()?.code || "";
     const hidden = getRoomCodeHidden(roomCode);
@@ -1834,6 +1868,7 @@ function updateActiveRoomCodeControls() {
   if (!roomState) {
     activeRoomCodeButton.classList.add("hidden");
     activeRoomCodeToggleButton.classList.add("hidden");
+    copyRoomCodeButton?.classList.add("hidden");
     activeRoomCodeValue.textContent = "--";
     activeRoomCodeButton.classList.remove("is-blurred");
     activeRoomCodeValue.classList.remove("is-blurred");
@@ -1842,6 +1877,7 @@ function updateActiveRoomCodeControls() {
 
   activeRoomCodeButton.classList.remove("hidden");
   activeRoomCodeToggleButton.classList.remove("hidden");
+  copyRoomCodeButton?.classList.remove("hidden");
   activeRoomCodeValue.textContent = roomCode;
   activeRoomCodeButton.classList.toggle("is-blurred", hidden);
   activeRoomCodeValue.classList.toggle("is-blurred", hidden);
@@ -1852,6 +1888,10 @@ function updateActiveRoomCodeControls() {
   );
   activeRoomCodeToggleButton.title = hidden ? translate("showRoomCode") : translate("hideRoomCode");
   activeRoomCodeButton.title = translate("copyRoomCode");
+  if (copyRoomCodeButton) {
+    copyRoomCodeButton.title = translate("copyRoomCode");
+    copyRoomCodeButton.setAttribute("aria-label", translate("copyRoomCode"));
+  }
 }
 
 function updateActiveRoomHeader() {
@@ -3664,12 +3704,14 @@ function updateSearchControls() {
   chatSendButton.disabled = !roomState;
   leaveRoomButton.disabled = !roomState;
   const canManageRoom = Boolean(roomState && canCurrentUserManageParticipants(roomState));
+  updateRoomPrivacyControl(roomState, canManageRoom);
+  roomActionGroup?.classList.toggle("is-member", !canManageRoom);
   if (renameRoomButton) {
-    renameRoomButton.classList.remove("hidden");
+    renameRoomButton.classList.toggle("hidden", !canManageRoom);
     renameRoomButton.disabled = !canManageRoom;
     renameRoomButton.title = canManageRoom ? translate("renameRoom") : "Only the room owner can rename the room";
   }
-  deleteActiveRoomButton.classList.remove("hidden");
+  deleteActiveRoomButton.classList.toggle("hidden", !canManageRoom);
   deleteActiveRoomButton.disabled = !canManageRoom;
   deleteActiveRoomButton.title = canManageRoom ? translate("deleteRoom") : "Only the room owner can delete the room";
 
@@ -3687,6 +3729,15 @@ function updateSearchControls() {
 
   setSearchHint("");
   searchHint.classList.add("hidden");
+}
+
+function updateRoomPrivacyControl(roomState = getActiveRoomState(), canManageRoom = Boolean(roomState && canCurrentUserManageParticipants(roomState))) {
+  if (!roomPrivacyButton) return;
+  const isPrivate = Boolean(roomState?.isPrivate);
+  roomPrivacyButton.innerHTML = `${createInlineIcon(isPrivate ? "lock" : "globe")}<span>${translate(isPrivate ? "privateRoom" : "publicRoom")}</span>`;
+  roomPrivacyButton.disabled = !canManageRoom || !roomState;
+  roomPrivacyButton.title = translate("privacy");
+  roomPrivacyButton.setAttribute("aria-label", translate("privacy"));
 }
 
 async function promptRoomRename() {
@@ -5259,9 +5310,23 @@ function bindUi() {
       deleteRoom(state.activeRoomId);
     }
   });
+  roomPrivacyButton?.addEventListener("click", () => {
+    const roomState = getActiveRoomState();
+    if (!roomState || !canCurrentUserManageParticipants(roomState)) return;
+    sendWs({
+      type: "room:privacy",
+      roomId: roomState.code,
+      originId: clientId
+    });
+  });
   renameRoomButton?.addEventListener("click", promptRoomRename);
   leaveRoomButton?.addEventListener("click", leaveActiveRoom);
   activeRoomCodeButton?.addEventListener("click", () => {
+    if (state.activeRoomId) {
+      copyToClipboard(state.activeRoomId);
+    }
+  });
+  copyRoomCodeButton?.addEventListener("click", () => {
     if (state.activeRoomId) {
       copyToClipboard(state.activeRoomId);
     }
