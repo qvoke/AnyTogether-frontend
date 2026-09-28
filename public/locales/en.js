@@ -37,6 +37,8 @@ export default {
     renameRoom: "Rename room",
     deleteRoom: "Delete room",
     privacy: "Privacy",
+    publicRoom: "Public",
+    privateRoom: "Private",
     showRoomCode: "Show room code",
     hideRoomCode: "Hide room code",
     noRoomSelected: "No room selected",

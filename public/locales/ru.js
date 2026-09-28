@@ -37,6 +37,8 @@ export default {
     renameRoom: "Переименовать комнату",
     deleteRoom: "Удалить комнату",
     privacy: "Приватность",
+    publicRoom: "Открытая",
+    privateRoom: "Приватная",
     showRoomCode: "Показать код комнаты",
     hideRoomCode: "Скрыть код комнаты",
     noRoomSelected: "Комната не выбрана",
