@@ -1603,8 +1603,7 @@ function formatRelativeTime(timestamp) {
     numeric: "auto"
   });
 
-  if (delta <= 10 * 1000) return relativeTimeFormat.format(0, "second");
-  if (delta < 60 * 1000) return relativeTimeFormat.format(-Math.floor(delta / 1000), "second");
+  if (delta < 60 * 1000) return relativeTimeFormat.format(0, "minute");
   if (delta < 60 * 60 * 1000) return relativeTimeFormat.format(-Math.floor(delta / (60 * 1000)), "minute");
   if (delta < 24 * 60 * 60 * 1000) return relativeTimeFormat.format(-Math.floor(delta / (60 * 60 * 1000)), "hour");
   return relativeTimeFormat.format(-Math.floor(delta / (24 * 60 * 60 * 1000)), "day");
@@ -3267,9 +3266,8 @@ function renderRoomsDirectory() {
     return;
   }
 
-  roomsGrid.textContent = "";
-
   if (state.loadingRooms) {
+    roomsGrid.textContent = "";
     const loading = document.createElement("div");
     loading.className = "status";
     loading.textContent = translate("loadingRooms");
@@ -3285,6 +3283,7 @@ function renderRoomsDirectory() {
   });
 
   if (!rooms.length) {
+    roomsGrid.textContent = "";
     const empty = document.createElement("div");
     empty.className = "status";
     empty.textContent = translate("noRoomsLinked");
@@ -3297,9 +3296,12 @@ function renderRoomsDirectory() {
     card.dataset.roomCode === normalizeRoomCode(rooms[index]?.code) &&
     card.dataset.visualSignature === getRoomCardVisualSignature(rooms[index])
   )) {
+    rooms.forEach((room, index) => updateRoomCardMediaState(existingCards[index], room));
     updateRoomCardLiveState(existingCards, rooms);
     return;
   }
+
+  roomsGrid.textContent = "";
 
   rooms.forEach((room) => {
     const card = document.createElement("div");
@@ -3310,6 +3312,9 @@ function renderRoomsDirectory() {
 
     const banner = document.createElement("div");
     banner.className = "room-card-banner";
+    banner.dataset.mediaKey = [room.currentMediaUrl, room.currentMediaTitle, room.currentMediaEpisodeThumbnail]
+      .map((value) => String(value || ""))
+      .join("|");
     const episodeThumbnail = String(room.currentMediaEpisodeThumbnail || "").trim();
     const mediaUrl = episodeThumbnail || String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
     if (episodeThumbnail || /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
@@ -3332,19 +3337,13 @@ function renderRoomsDirectory() {
       mediaTitleLine.appendChild(mediaTitle);
       const seasonNumber = Number(room.currentMediaSeasonNumber);
       const episodeNumber = Number(room.currentMediaEpisodeNumber);
-      if (Number.isInteger(seasonNumber) && Number.isInteger(episodeNumber)) {
+      if (Number.isInteger(seasonNumber) && seasonNumber > 0 && Number.isInteger(episodeNumber) && episodeNumber > 0) {
         const selection = document.createElement("span");
         selection.className = "room-card-media-selection";
         const isRussian = String(state.language || "en").toLowerCase().startsWith("ru");
         selection.textContent = `${isRussian ? "С" : "S"}${seasonNumber} ${isRussian ? "Э" : "E"}${episodeNumber}`;
         mediaTitleLine.appendChild(selection);
       }
-      const liveIndicator = document.createElement("span");
-      liveIndicator.className = "room-card-live-indicator";
-      liveIndicator.title = translate("watchingNow");
-      liveIndicator.setAttribute("aria-label", `${translate("watchingNow")}: ${Number(room.activeMemberCount || 0)}`);
-      liveIndicator.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg><span>${Number(room.activeMemberCount || 0)}</span>`;
-      mediaTitleLine.appendChild(liveIndicator);
       bannerCopy.appendChild(mediaTitleLine);
     }
     const titleLine = document.createElement("div");
@@ -3378,6 +3377,9 @@ function renderRoomsDirectory() {
     codeLine.append(codeLabel, copyCodeButton);
     bannerCopy.appendChild(codeLine);
     bannerOverlay.appendChild(bannerCopy);
+    if (room.currentMediaTitle) {
+      bannerOverlay.appendChild(createRoomCardLiveIndicator(room));
+    }
     banner.appendChild(bannerOverlay);
     card.appendChild(banner);
 
@@ -3432,14 +3434,77 @@ function getRoomCardVisualSignature(room) {
     room.title,
     room.isPrivate || room.private,
     room.createdAt,
-    room.currentMediaTitle,
-    room.currentMediaUrl,
-    room.currentMediaPoster,
-    room.currentMediaBackdrop,
-    room.currentMediaEpisodeThumbnail,
-    room.currentMediaSeasonNumber,
-    room.currentMediaEpisodeNumber
+    Boolean(room.currentMediaTitle)
   ]);
+}
+
+function createRoomCardLiveIndicator(room) {
+  const liveIndicator = document.createElement("span");
+  liveIndicator.className = "room-card-live-indicator";
+  liveIndicator.title = translate("watchingNow");
+  liveIndicator.setAttribute("aria-label", `${translate("watchingNow")}: ${Number(room.activeMemberCount || 0)}`);
+  liveIndicator.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg><span>${Number(room.activeMemberCount || 0)}</span>`;
+  return liveIndicator;
+}
+
+function updateRoomCardMediaState(card, room) {
+  const banner = card.querySelector(".room-card-banner");
+  if (!banner) return;
+
+  const mediaKey = [room.currentMediaUrl, room.currentMediaTitle, room.currentMediaEpisodeThumbnail]
+    .map((value) => String(value || ""))
+    .join("|");
+  banner.dataset.mediaKey = mediaKey;
+  const episodeThumbnail = String(room.currentMediaEpisodeThumbnail || "").trim();
+  const mediaUrl = episodeThumbnail || String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
+  if (episodeThumbnail || /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
+    banner.style.backgroundImage = `url("${mediaUrl.replace(/"/g, "%22")}")`;
+    banner.classList.add("has-media-image");
+  } else if (room.currentMediaHasSeriesContext) {
+    banner.style.backgroundImage = "";
+    banner.classList.remove("has-media-image");
+  } else if (room.currentMediaTitle) {
+    loadRoomCardArt(room, banner);
+  }
+
+  const mediaTitle = card.querySelector(".room-card-media-title");
+  if (mediaTitle) {
+    mediaTitle.textContent = room.currentMediaTitle || "";
+    mediaTitle.setAttribute("title", room.currentMediaTitle || "");
+  }
+  let mediaTitleLine = card.querySelector(".room-card-media-title-line");
+  if (!mediaTitleLine && room.currentMediaTitle) {
+    const bannerCopy = card.querySelector(".room-card-banner-copy");
+    if (bannerCopy) {
+      mediaTitleLine = document.createElement("div");
+      mediaTitleLine.className = "room-card-media-title-line";
+      const nextTitle = document.createElement("div");
+      nextTitle.className = "room-card-media-title";
+      nextTitle.textContent = room.currentMediaTitle;
+      nextTitle.setAttribute("title", room.currentMediaTitle);
+      mediaTitleLine.appendChild(nextTitle);
+      bannerCopy.prepend(mediaTitleLine);
+    }
+  }
+  const bannerOverlay = card.querySelector(".room-card-banner-overlay");
+  if (room.currentMediaTitle && bannerOverlay && !bannerOverlay.querySelector(".room-card-live-indicator")) {
+    bannerOverlay.appendChild(createRoomCardLiveIndicator(room));
+  }
+  let selection = card.querySelector(".room-card-media-selection");
+  const seasonNumber = Number(room.currentMediaSeasonNumber);
+  const episodeNumber = Number(room.currentMediaEpisodeNumber);
+  const hasEpisodeSelection = Number.isInteger(seasonNumber) && seasonNumber > 0 && Number.isInteger(episodeNumber) && episodeNumber > 0;
+  if (hasEpisodeSelection && mediaTitleLine && !selection) {
+    selection = document.createElement("span");
+    selection.className = "room-card-media-selection";
+    mediaTitleLine.insertBefore(selection, mediaTitleLine.querySelector(".room-card-live-indicator"));
+  }
+  if (hasEpisodeSelection && selection) {
+    const isRussian = String(state.language || "en").toLowerCase().startsWith("ru");
+    selection.textContent = `${isRussian ? "С" : "S"}${seasonNumber} ${isRussian ? "Э" : "E"}${episodeNumber}`;
+  } else if (!hasEpisodeSelection) {
+    selection?.remove();
+  }
 }
 
 function updateRoomCardLiveState(cards, rooms) {
@@ -3463,9 +3528,10 @@ function loadRoomCardArt(room, banner) {
   if (banner.classList.contains("has-media-image")) return;
   const title = String(room.currentMediaTitle || "").trim();
   if (!title) return;
+  const mediaKey = banner.dataset.mediaKey || "";
   const cached = state.roomCardArtCache.get(title);
   if (cached && typeof cached.then !== "function") {
-    applyRoomCardArt(banner, cached);
+    applyRoomCardArt(banner, cached, mediaKey);
     return;
   }
   if (!cached) {
@@ -3483,15 +3549,15 @@ function loadRoomCardArt(room, banner) {
         return art;
       });
     state.roomCardArtCache.set(title, request);
-    request.then((art) => applyRoomCardArt(banner, art));
+    request.then((art) => applyRoomCardArt(banner, art, mediaKey));
     return;
   }
-  cached.then((art) => applyRoomCardArt(banner, art));
+  cached.then((art) => applyRoomCardArt(banner, art, mediaKey));
 }
 
-function applyRoomCardArt(banner, art) {
+function applyRoomCardArt(banner, art, mediaKey) {
   const imageUrl = String(art?.banner || art?.poster || "").trim();
-  if (!imageUrl || !banner.isConnected) return;
+  if (!imageUrl || !banner.isConnected || banner.dataset.mediaKey !== mediaKey || banner.classList.contains("has-media-image")) return;
   banner.style.backgroundImage = `url("${imageUrl.replace(/"/g, "%22")}")`;
   banner.classList.add("has-media-image");
 }
@@ -4762,11 +4828,22 @@ async function enrichSeriesEpisodes(roomState) {
 }
 
 function getSelectedEpisodePresentation(context) {
+  const selectedSeasonId = Number(context?.currentSeasonId);
   const selectedEpisodeId = Number(context?.currentEpisodeId);
-  const selectedEpisode = (context?.episodes || []).find((episode) =>
-    Number(episode?.episodeId ?? episode?.number) === selectedEpisodeId
+  const episodes = [
+    ...(Array.isArray(context?.episodes) ? context.episodes : []),
+    ...(Array.isArray(context?.seasons)
+      ? context.seasons.flatMap((season) => Array.isArray(season?.episodes)
+        ? season.episodes.map((episode) => ({ ...episode, contextSeasonId: season.seasonId ?? season.seasonNumber }))
+        : [])
+      : [])
+  ];
+  const selectedEpisode = episodes.find((episode) =>
+    [episode?.episodeId, episode?.id, episode?.number, episode?.episodeNumber]
+      .some((value) => Number.isFinite(Number(value)) && Number(value) === selectedEpisodeId) &&
+    (!Number.isFinite(selectedSeasonId) || Number(episode?.seasonNumber ?? episode?.seasonId ?? episode?.season ?? episode?.contextSeasonId) === selectedSeasonId)
   );
-  const seasonValue = selectedEpisode?.seasonId ?? context?.currentSeasonId;
+  const seasonValue = selectedEpisode?.seasonNumber ?? selectedEpisode?.seasonId ?? selectedEpisode?.season ?? context?.currentSeasonId;
   const episodeValue = selectedEpisode?.episodeNumber ?? selectedEpisode?.number;
   const seasonNumber = Number(seasonValue);
   const episodeNumber = Number(episodeValue);
@@ -5819,8 +5896,8 @@ function bindUi() {
 function startUiClock() {
   setInterval(() => {
     updateSessionCounter();
-    updateRoomsDirectoryClock();
   }, 1000);
+  setInterval(updateRoomsDirectoryClock, 60 * 1000);
   setInterval(refreshParticipantSyncIndicators, 250);
   setInterval(() => {
     if (!queryRoom && state.ws?.readyState === WebSocket.OPEN) {

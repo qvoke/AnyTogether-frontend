@@ -1545,7 +1545,7 @@
       padding: 52px 16px 14px;
       background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
     }
-    .room-card-banner-copy { width: 100%; min-width: 0; }
+    .room-card-banner-copy { width: 100%; min-width: 0; padding-right: 76px; }
     .room-card-code-line {
       display: flex;
       align-items: center;
@@ -1556,10 +1556,12 @@
       font-weight: 500;
     }
     .room-card-live-indicator {
+      position: absolute;
+      right: 16px;
+      bottom: 14px;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      margin-left: auto;
       color: rgba(255, 255, 255, 0.62);
       font-size: .72rem;
       font-weight: 700;
