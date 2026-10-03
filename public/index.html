@@ -1527,7 +1527,7 @@
       background-color: #050607;
       background-position: center;
       background-size: cover;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 0;
     }
     .room-card-banner.has-media-image {
       background-color: #111;
@@ -1535,7 +1535,6 @@
     .room-card-banner-overlay {
       position: absolute;
       right: 0;
-      bottom: 0;
       left: 0;
       top: 0;
       display: flex;
@@ -1543,7 +1542,10 @@
       justify-content: space-between;
       gap: 12px;
       padding: 52px 16px 14px;
-      background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
+      bottom: -1px;
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0) 24%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0.88) 80%, rgba(0, 0, 0, 0.98) 100%);
     }
     .room-card-banner-copy { width: 100%; min-width: 0; padding-right: 76px; }
     .room-card-code-line {
