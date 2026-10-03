@@ -168,6 +168,7 @@ const suggestButton = document.getElementById("suggestButton");
 const playlistList = document.getElementById("playlistList");
 
 const roomsGrid = document.getElementById("roomsGrid");
+const roomsSearchInput = document.getElementById("roomsSearchInput");
 const refreshRoomsButton = document.getElementById("refreshRoomsButton");
 const roomsCreateButton = document.getElementById("roomsCreateButton");
 const roomsJoinInput = document.getElementById("roomsJoinInput");
@@ -217,7 +218,9 @@ const state = {
   topbarMenuOpen: false,
   extensionDetected: false,
   roomsDirectory: [],
+  roomsSearchQuery: "",
   roomStates: new Map(),
+  roomCardArtCache: new Map(),
   tmdbEpisodeCache: new Map(),
   tmdbSeasonCache: new Map(),
   loadingRooms: false,
@@ -1688,11 +1691,12 @@ function updateLanguageDependentText() {
   });
 
   roomsHeaderTitle.textContent = translate("joinedRoomsTitle");
+  roomsSearchInput.placeholder = translate("searchRooms");
   roomsJoinInput.placeholder = translate("roomCodePlaceholder");
-  roomsJoinButton.textContent = translate("joinRoom");
-  roomsCreateButton.textContent = translate("createRoom");
-  refreshRoomsButton.textContent = translate("refresh");
-  refreshRoomsButton.title = translate("refresh");
+  roomsJoinButton.textContent = "→";
+  roomsJoinButton.title = translate("joinRoom");
+  roomsCreateButton.textContent = translate("createShort");
+  refreshRoomsButton?.classList.add("hidden");
 
   roomsAuthGate.querySelector("h2").textContent = translate("authTitle");
   roomsAuthGate.querySelector(".auth-sub").textContent = translate("roomsSubtitle");
@@ -2118,14 +2122,14 @@ function renderRoomsAuthGate() {
   const signedIn = isAuthenticated();
   roomsAuthGate.classList.toggle("hidden", signedIn);
   roomsHeader.classList.toggle("hidden", !signedIn);
-  roomsSignedInBar.classList.toggle("hidden", !signedIn);
+  roomsSignedInBar?.classList.toggle("hidden", !signedIn);
   if (signedIn) {
-    signedInName.textContent = state.currentUser?.displayName
+    if (signedInName) signedInName.textContent = state.currentUser?.displayName
       ? translate("signedInAs", { name: state.currentUser.displayName })
       : translate("signedIn");
     roomsGrid.classList.remove("hidden");
   } else {
-    signedInName.textContent = translate("notSignedIn");
+    if (signedInName) signedInName.textContent = translate("notSignedIn");
     roomsGrid.classList.add("hidden");
   }
 
@@ -3244,7 +3248,14 @@ function renderRoomsDirectory() {
     return;
   }
 
-  if (!state.roomsDirectory.length) {
+  const query = state.roomsSearchQuery.trim().toLowerCase();
+  const rooms = state.roomsDirectory.filter((room) => {
+    if (!query) return true;
+    return [room.title, room.code, room.currentMediaTitle]
+      .some((value) => String(value || "").toLowerCase().includes(query));
+  });
+
+  if (!rooms.length) {
     const empty = document.createElement("div");
     empty.className = "status";
     empty.textContent = translate("noRoomsLinked");
@@ -3252,18 +3263,19 @@ function renderRoomsDirectory() {
     return;
   }
 
-  state.roomsDirectory.forEach((room) => {
+  rooms.forEach((room) => {
     const card = document.createElement("div");
     card.className = "room-card";
     card.dataset.createdAt = String(room.createdAt || Date.now());
 
     const banner = document.createElement("div");
     banner.className = "room-card-banner";
-    const mediaUrl = String(room.currentMediaUrl || "").trim();
+    const mediaUrl = String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
     if (/\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
       banner.style.backgroundImage = `url("${mediaUrl.replace(/"/g, "%22")}")`;
       banner.classList.add("has-media-image");
     }
+    loadRoomCardArt(room, banner);
 
     const bannerOverlay = document.createElement("div");
     bannerOverlay.className = "room-card-banner-overlay";
@@ -3293,15 +3305,20 @@ function renderRoomsDirectory() {
       : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3c2.4 2.4 3.6 5.4 3.6 9s-1.2 6.6-3.6 9c-2.4-2.4-3.6-5.4-3.6-9S9.6 5.4 12 3Z"></path><path d="M5.2 6.8c2 1 4.3 1.5 6.8 1.5s4.8-.5 6.8-1.5"></path><path d="M5.2 17.2c2-1 4.3-1.5 6.8-1.5s4.8.5 6.8 1.5"></path></svg>`;
     titleLine.appendChild(privacyIcon);
     bannerCopy.appendChild(titleLine);
-    const privacy = document.createElement("button");
-    privacy.className = "room-card-code-copy";
-    privacy.type = "button";
-    privacy.textContent = room.code || "------";
-    privacy.title = translate("copyRoomCode");
-    privacy.setAttribute("aria-label", translate("copyRoomCode"));
-    privacy.addEventListener("click", () => copyToClipboard(room.code));
+    const codeLine = document.createElement("div");
+    codeLine.className = "room-card-code-line";
+    const codeLabel = document.createElement("span");
+    codeLabel.textContent = `${translate("roomCodeLabel")}: ${room.code || "------"}`;
+    const copyCodeButton = document.createElement("button");
+    copyCodeButton.className = "room-card-code-copy";
+    copyCodeButton.type = "button";
+    copyCodeButton.title = translate("copyRoomCode");
+    copyCodeButton.setAttribute("aria-label", translate("copyRoomCode"));
+    copyCodeButton.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>`;
+    copyCodeButton.addEventListener("click", () => copyToClipboard(room.code));
+    codeLine.append(codeLabel, copyCodeButton);
+    bannerCopy.appendChild(codeLine);
     bannerOverlay.appendChild(bannerCopy);
-    bannerOverlay.appendChild(privacy);
     banner.appendChild(bannerOverlay);
     card.appendChild(banner);
 
@@ -3313,10 +3330,10 @@ function renderRoomsDirectory() {
     const memberCount = room.memberCount || 0;
     const membersStat = document.createElement("div");
     membersStat.className = "room-card-metric";
-    membersStat.innerHTML = `<span class="room-card-metric-label">People</span><strong>${memberCount}</strong>`;
+    membersStat.innerHTML = `<svg class="room-card-metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3 19c.5-3 2.5-5 6-5s5.5 2 6 5"></path><path d="M16 5.5a3 3 0 0 1 0 5.8"></path><path d="M17 14c2.3.4 3.6 2 4 5"></path></svg><strong>${memberCount} ${translate(memberCount === 1 ? "memberOne" : "memberOther")}</strong>`;
     const ageStat = document.createElement("div");
     ageStat.className = "room-card-metric room-card-session";
-    ageStat.innerHTML = `<span class="room-card-metric-label">Date</span><strong class="room-card-age-value">${formatRelativeTime(room.createdAt)}</strong>`;
+    ageStat.innerHTML = `<svg class="room-card-metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18"></path></svg><strong class="room-card-age-value">${formatRelativeTime(room.createdAt)}</strong>`;
     stats.appendChild(membersStat);
     stats.appendChild(ageStat);
     body.appendChild(stats);
@@ -3344,27 +3361,47 @@ function renderRoomsDirectory() {
     primaryActions.appendChild(leaveButton);
     actions.appendChild(primaryActions);
 
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "room-card-delete-button danger";
-    deleteButton.title = translate("deleteRoom");
-    deleteButton.setAttribute("aria-label", translate("deleteRoom"));
-    deleteButton.innerHTML = `
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 6h18"></path>
-        <path d="M8 6V4h8v2"></path>
-        <path d="M6 6l1 14h10l1-14"></path>
-        <path d="M10 11v6"></path>
-        <path d="M14 11v6"></path>
-      </svg>
-    `;
-    deleteButton.addEventListener("click", () => deleteRoom(room.code));
-    actions.appendChild(deleteButton);
-
     body.appendChild(actions);
     card.appendChild(body);
     roomsGrid.appendChild(card);
   });
+}
+
+function loadRoomCardArt(room, banner) {
+  if (banner.classList.contains("has-media-image")) return;
+  const title = String(room.currentMediaTitle || "").trim();
+  if (!title) return;
+  const cached = state.roomCardArtCache.get(title);
+  if (cached && typeof cached.then !== "function") {
+    applyRoomCardArt(banner, cached);
+    return;
+  }
+  if (!cached) {
+    const request = fetch(resolveBackendUrl(`/api/media-art?query=${encodeURIComponent(title)}&language=${encodeURIComponent(getTmdbLanguage())}`))
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        const match = Array.isArray(data?.results) ? data.results[0] : null;
+        const art = { poster: match?.poster || null, banner: match?.banner || null };
+        state.roomCardArtCache.set(title, art);
+        return art;
+      })
+      .catch(() => {
+        const art = { poster: null, banner: null };
+        state.roomCardArtCache.set(title, art);
+        return art;
+      });
+    state.roomCardArtCache.set(title, request);
+    request.then((art) => applyRoomCardArt(banner, art));
+    return;
+  }
+  cached.then((art) => applyRoomCardArt(banner, art));
+}
+
+function applyRoomCardArt(banner, art) {
+  const imageUrl = String(art?.banner || art?.poster || "").trim();
+  if (!imageUrl || !banner.isConnected) return;
+  banner.style.backgroundImage = `url("${imageUrl.replace(/"/g, "%22")}")`;
+  banner.classList.add("has-media-image");
 }
 
 const AVATAR_GRADIENTS = [
@@ -3775,19 +3812,33 @@ function getRoomExitUrl() {
   return resolvePageUrl(isAuthenticated() ? "./?page=rooms" : "./");
 }
 
-function leaveRoom(roomId) {
+async function leaveRoom(roomId) {
   const normalized = normalizeRoomCode(roomId);
   if (!normalized) return;
+
+  if (pageMode === "rooms") {
+    try {
+      const response = await apiRequest(`/api/rooms/${encodeURIComponent(normalized)}/leave`, {
+        method: "POST"
+      });
+      if (!response.ok) {
+        throw new Error(`Leave room failed with ${response.status}`);
+      }
+    } catch (error) {
+      setRoomStatus(error.message, true);
+      return;
+    }
+  } else {
+    sendWs({
+      type: "room:leave",
+      roomId: normalized,
+      originId: clientId
+    });
+  }
 
   if (state.joinedRooms.includes(normalized)) {
     state.joinedRooms = state.joinedRooms.filter((item) => item !== normalized);
   }
-
-  sendWs({
-    type: "room:leave",
-    roomId: normalized,
-    originId: clientId
-  });
 
   if (state.pendingAutoplayRoomId === normalized) {
     state.pendingAutoplayRoomId = null;
@@ -3806,9 +3857,10 @@ function leaveRoom(roomId) {
   }
 
   renderAll();
-  window.location.href = getRoomExitUrl();
-  if (isAuthenticated()) {
+  if (pageMode === "rooms") {
     fetchRoomsDirectory();
+  } else {
+    window.location.href = getRoomExitUrl();
   }
 }
 
@@ -3909,7 +3961,9 @@ async function deleteRoom(roomId) {
     await fetchRoomsDirectory();
     renderAll();
     setRoomStatus(`Deleted room ${normalized}`);
-    window.location.href = getRoomExitUrl();
+    if (pageMode !== "rooms") {
+      window.location.href = getRoomExitUrl();
+    }
   } catch (error) {
     setRoomStatus(error.message, true);
   }
@@ -4151,10 +4205,10 @@ async function createRoom() {
     sendJoinMessage(roomCode);
     flushPendingGuestRoomDetach(roomCode);
     setCreateHint(`Room created: ${roomCode}`);
-    window.location.href = resolvePageUrl(`./?room=${encodeURIComponent(roomCode)}`);
     if (isAuthenticated()) {
       await fetchRoomsDirectory();
     }
+    window.location.href = resolvePageUrl(`./?room=${encodeURIComponent(roomCode)}`);
   } catch (error) {
     setCreateHint(error.message, true);
   } finally {
@@ -5245,6 +5299,10 @@ function bindUi() {
   joinRoomButton?.addEventListener("click", () => handleRoomJoinInput(roomCodeInput));
   roomsCreateButton?.addEventListener("click", createRoom);
   roomsJoinButton?.addEventListener("click", handleRoomsJoinInput);
+  roomsSearchInput?.addEventListener("input", () => {
+    state.roomsSearchQuery = roomsSearchInput.value;
+    renderRoomsDirectory();
+  });
   refreshRoomsButton?.addEventListener("click", fetchRoomsDirectory);
   reconnectButton?.addEventListener("click", connectWs);
   clearPlaybackDebugButton?.addEventListener("click", () => {

@@ -22,6 +22,8 @@ export default {
     startRoomTitle: "Создать новую комнату",
     startRoomDescription: "Вы станете хозяином комнаты и сможете искать, добавлять медиа и управлять воспроизведением для всех.",
     createRoom: "Создать комнату",
+    createShort: "Создать",
+    searchRooms: "Поиск комнат",
     copyRoomCode: "Скопировать код комнаты",
     joinCodeTitle: "Присоединиться по коду",
     roomCodeLabel: "Код комнаты",

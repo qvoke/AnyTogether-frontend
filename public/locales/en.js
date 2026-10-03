@@ -22,6 +22,8 @@ export default {
     startRoomTitle: "Start a new room",
     startRoomDescription: "You'll become the host and can search, queue media and control playback for everyone.",
     createRoom: "Create a room",
+    createShort: "Create",
+    searchRooms: "Search rooms",
     copyRoomCode: "Copy room code",
     joinCodeTitle: "Join with a code",
     roomCodeLabel: "Room code",

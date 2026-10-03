@@ -1346,37 +1346,39 @@
       overflow: auto;
       background: var(--bg);
     }
+    #roomsView:not(.is-visible) { visibility:hidden; }
 
     .rooms-shell {
-      max-width: 1100px;
+      width: min(100% - 32px, 1560px);
+      max-width: 1560px;
       margin: 0 auto;
-      padding: clamp(24px,4vw,48px) clamp(16px,3vw,32px) 100px;
+      padding: 28px 0 100px;
     }
 
     .rooms-topbar {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(120px, 1fr) minmax(300px, 620px) minmax(340px, 1fr);
       align-items: center;
-      gap: 14px;
-      margin-bottom: 36px;
-      flex-wrap: wrap;
+      gap: 18px;
+      margin-bottom: 28px;
     }
     .rooms-topbar h1 {
-      font-size: 1.5rem;
+      font-size: 1.25rem;
       font-weight: 900;
       letter-spacing: -0.035em;
     }
-    .rooms-topbar-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; align-items: center; }
+    .rooms-topbar-actions { display:flex; justify-content:flex-end; gap:8px; align-items:center; }
+    .rooms-search-input { width:100%; }
 
-    .join-bar {
-      display: flex;
-      gap: 6px;
-    }
-    .join-bar .input { width: 150px; }
+    .join-bar { display:flex; position:relative; width:176px; }
+    .join-bar .input { width:100%; padding-right:36px; }
+    .join-bar .btn { position:absolute; top:50%; right:7px; width:22px; height:22px; min-height:22px; padding:0; border-radius:6px; font-size:.82rem; line-height:1; transform:translateY(-50%); }
 
     .rooms-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 340px));
+      justify-content: center;
+      gap: 16px;
     }
 
     .room-card {
@@ -1489,6 +1491,13 @@
     .room-card-actions .btn,
     .room-card-delete-button { height: 36px; min-height: 36px; box-sizing: border-box; }
     .rooms-topbar-actions .btn-sm { height: 36px; }
+    @media (max-width: 800px) {
+      .rooms-shell { width:min(100% - 28px, 1560px); }
+      .rooms-topbar { grid-template-columns:1fr; gap:10px; }
+      .rooms-topbar-actions { justify-content:stretch; }
+      .rooms-topbar-actions > * { flex:1; }
+      .join-bar { width:auto; }
+    }
     .room-card-delete-button {
       width: 34px;
       display: grid;
@@ -1531,6 +1540,15 @@
       background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
     }
     .room-card-banner-copy { min-width: 0; }
+    .room-card-code-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 5px;
+      color: rgba(255,255,255,.62);
+      font-size: .88rem;
+      font-weight: 500;
+    }
     .room-card-title-line {
       display: flex;
       align-items: center;
@@ -1569,19 +1587,19 @@
       height: 16px;
     }
     .room-card-code-copy {
-      flex-shrink: 0;
-      padding: 8px 13px;
-      border: 1px solid rgba(148, 163, 184, 0.24);
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.1);
-      color: var(--text);
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      line-height: 1;
+      display: inline-grid;
+      width: 28px;
+      height: 28px;
+      flex: 0 0 28px;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 8px;
+      background: rgba(255,255,255,.1);
+      color: rgba(255,255,255,.72);
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s;
     }
+    .room-card-code-copy svg { width: 16px; height: 16px; }
     .room-card-code-copy:hover {
       border-color: rgba(255, 255, 255, 0.42);
       background: rgba(255, 255, 255, 0.18);
@@ -1596,29 +1614,44 @@
       gap: 12px;
     }
     .room-card-metric {
-      min-height: 66px;
       display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 4px;
-      padding: 10px 12px;
-      border: 1px solid rgba(148, 163, 184, 0.24);
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.025);
+      min-width: 0;
+      align-items: center;
+      gap: 8px;
+      padding: 0 4px;
+      color: rgba(255,255,255,.62);
     }
-    .room-card-metric-label {
-      color: var(--muted);
-      font-size: 0.7rem;
-      font-weight: 600;
+    .room-card-metric-icon {
+      width: 24px;
+      height: 24px;
+      flex: 0 0 24px;
+      color: rgba(255,255,255,.62);
     }
     .room-card-metric strong {
-      color: var(--text);
-      font-size: 1rem;
-      font-weight: 800;
+      min-width: 0;
+      overflow: hidden;
+      color: rgba(255,255,255,.62);
+      font-size: .95rem;
+      font-weight: 600;
+      line-height: 1.2;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .room-card-actions {
       margin-top: 14px;
       padding-top: 0;
+    }
+    .room-card-actions-primary { min-width: 0; }
+    .room-card-actions .btn {
+      height: 48px;
+      min-height: 48px;
+      border-radius: 14px;
+      font-size: .95rem;
+      font-weight: 800;
+    }
+    .room-card-actions .btn-ghost {
+      background: rgba(255,255,255,.08);
+      color: rgba(255,255,255,.78);
     }
     .room-card-delete-button {
       width: 40px;
@@ -4100,8 +4133,8 @@
       <section class="concept-room-info">
         <div class="concept-room-title-row">
           <h1 id="activeRoomTitle" class="concept-room-title">Friday Night Films 🍿</h1>
-          <button id="roomPrivacyButton" class="concept-room-subtitle" type="button"><svg aria-hidden="true"></svg><span></span></button>
           <button id="renameRoomButton" class="concept-icon-button concept-room-rename" type="button" aria-label="Rename room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 20 1.5-5.5L16.5 3.5a2.8 2.8 0 0 1 4 4L9.5 18.5 4 20Z"/><path d="m14 6 4 4"/></svg></button>
+          <button id="roomPrivacyButton" class="concept-room-subtitle" type="button"><svg aria-hidden="true"></svg><span></span></button>
         </div>
         <div class="concept-room-code-row">
           <div class="concept-room-code-value"><span class="concept-room-code-label">Room code</span><strong id="activeRoomCodeValue" class="concept-room-code">--</strong></div>
@@ -4208,7 +4241,7 @@
     <div class="topbar-avatar">G</div>
   </header>
 
-  <div class="rooms-shell" style="overflow:auto;flex:1">
+    <div class="rooms-shell">
     <!-- Auth gate -->
     <div id="roomsAuthGate" class="auth-card">
       <div class="auth-logo">
@@ -4250,20 +4283,21 @@
     <!-- Rooms list (signed-in state) -->
     <div id="roomsHeader" class="rooms-topbar hidden">
       <h1 id="roomsHeaderTitle">Your rooms</h1>
+      <input id="roomsSearchInput" class="input rooms-search-input" type="search" placeholder="Search rooms" autocomplete="off" />
       <div class="rooms-topbar-actions">
-        <div id="roomsSignedInBar" class="hidden" style="display:flex;align-items:center;gap:8px">
-          <span id="signedInName" style="color:var(--muted);font-size:0.88rem">alex@mail.com</span>
-        </div>
         <div class="join-bar">
-          <input id="roomsJoinInput" type="text" class="input" placeholder="Join by code" autocomplete="off" style="width:140px" />
-          <button id="roomsJoinButton" class="btn btn-ghost btn-sm">Join</button>
+          <input id="roomsJoinInput" type="text" class="input" placeholder="Join by code" autocomplete="off" />
+          <button id="roomsJoinButton" class="btn btn-ghost btn-sm" aria-label="Join room">→</button>
         </div>
-        <button id="refreshRoomsButton" class="btn btn-ghost btn-sm">Refresh</button>
-        <button id="roomsCreateButton" class="btn btn-primary btn-sm">+ New room</button>
+        <button id="roomsCreateButton" class="btn btn-primary btn-sm">Create</button>
       </div>
     </div>
 
-    <div id="roomsGrid" class="rooms-grid hidden">
+    <div id="roomsGrid" class="rooms-grid hidden" aria-live="polite">
+      <div class="rooms-initial-state" aria-hidden="true"></div>
+    </div>
+    <!--
+    <div id="roomsGridLegacyFallback" class="rooms-grid hidden">
       <div class="room-card">
         <div class="room-card-header">
           <div class="room-card-avatar">🍿</div>
@@ -4345,6 +4379,7 @@
         </div>
       </div>
     </div>
+    -->
   </div>
 </div>
 
