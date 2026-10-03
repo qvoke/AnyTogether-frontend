@@ -12,6 +12,7 @@
     "test:playback": "node --test tests/playback-policy.test.js",
     "test:playback:reload": "node scripts/test-playback-reload.mjs",
     "test:playback:quality": "node scripts/test-quality-switch.mjs",
+    "test:room-card:episode-preview": "node scripts/test-room-card-episode-preview.mjs",
     "test:extension": "node --test tests/extension-bridge.test.js tests/direct-resolver.test.js",
     "test:localization": "node --test tests/tmdb-localization.test.js",
     "test:rezka": "node scripts/test-rezka-playback.mjs",

@@ -231,6 +231,7 @@ const state = {
   roomsRequestId: 0,
   authLoading: false
 };
+const mediaEnrichmentTasks = new Map();
 
 let _snifferEnabled = false;
 let loadedMediaKey = null;
@@ -870,7 +871,11 @@ function formatDebugDetail(detail) {
 }
 
 function appendPlaybackDebugEntry(title, detail = "", isError = false) {
-  if (!playbackDebugLog) return;
+  appendDebugEntryTo(playbackDebugLog, title, detail, isError);
+}
+
+function appendDebugEntryTo(target, title, detail = "", isError = false) {
+  if (!target) return;
 
   const entry = document.createElement("article");
   entry.className = isError ? "playback-debug-entry is-error" : "playback-debug-entry";
@@ -890,10 +895,10 @@ function appendPlaybackDebugEntry(title, detail = "", isError = false) {
   time.textContent = new Date().toLocaleTimeString();
   entry.appendChild(time);
 
-  playbackDebugLog.prepend(entry);
+  target.prepend(entry);
 
-  while (playbackDebugLog.children.length > 40) {
-    playbackDebugLog.lastElementChild?.remove();
+  while (target.children.length > 40) {
+    target.lastElementChild?.remove();
   }
 }
 
@@ -1171,7 +1176,10 @@ function mergePartialSeriesContext(incomingContext, previousContext, options = {
         return {
           ...episode,
           title: !isPlaceholder && incomingTitle ? episode.title : previous.title || episode.title,
-          thumbnail: episode.thumbnail || episode.thumbnailUrl || previous.thumbnail || previous.thumbnailUrl || null
+          thumbnail: episode.thumbnail || episode.thumbnailUrl || previous.thumbnail || previous.thumbnailUrl || null,
+          tmdbThumbnail: episode.tmdbThumbnail || previous.tmdbThumbnail || null,
+          tmdbTitle: episode.tmdbTitle || previous.tmdbTitle || null,
+          tmdbRuntime: episode.tmdbRuntime || previous.tmdbRuntime || null
         };
       });
     };
@@ -3284,30 +3292,60 @@ function renderRoomsDirectory() {
     return;
   }
 
+  const existingCards = [...roomsGrid.querySelectorAll(".room-card[data-room-code]")];
+  if (existingCards.length === rooms.length && existingCards.every((card, index) =>
+    card.dataset.roomCode === normalizeRoomCode(rooms[index]?.code) &&
+    card.dataset.visualSignature === getRoomCardVisualSignature(rooms[index])
+  )) {
+    updateRoomCardLiveState(existingCards, rooms);
+    return;
+  }
+
   rooms.forEach((room) => {
     const card = document.createElement("div");
     card.className = "room-card";
+    card.dataset.roomCode = normalizeRoomCode(room.code);
+    card.dataset.visualSignature = getRoomCardVisualSignature(room);
     card.dataset.createdAt = String(room.createdAt || Date.now());
 
     const banner = document.createElement("div");
     banner.className = "room-card-banner";
-    const mediaUrl = String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
-    if (/\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
+    const episodeThumbnail = String(room.currentMediaEpisodeThumbnail || "").trim();
+    const mediaUrl = episodeThumbnail || String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
+    if (episodeThumbnail || /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
       banner.style.backgroundImage = `url("${mediaUrl.replace(/"/g, "%22")}")`;
       banner.classList.add("has-media-image");
     }
-    loadRoomCardArt(room, banner);
+    if (!episodeThumbnail && !room.currentMediaHasSeriesContext) loadRoomCardArt(room, banner);
 
     const bannerOverlay = document.createElement("div");
     bannerOverlay.className = "room-card-banner-overlay";
     const bannerCopy = document.createElement("div");
     bannerCopy.className = "room-card-banner-copy";
     if (room.currentMediaTitle) {
+      const mediaTitleLine = document.createElement("div");
+      mediaTitleLine.className = "room-card-media-title-line";
       const mediaTitle = document.createElement("div");
       mediaTitle.className = "room-card-media-title";
       mediaTitle.textContent = room.currentMediaTitle;
       mediaTitle.setAttribute("title", room.currentMediaTitle);
-      bannerCopy.appendChild(mediaTitle);
+      mediaTitleLine.appendChild(mediaTitle);
+      const seasonNumber = Number(room.currentMediaSeasonNumber);
+      const episodeNumber = Number(room.currentMediaEpisodeNumber);
+      if (Number.isInteger(seasonNumber) && Number.isInteger(episodeNumber)) {
+        const selection = document.createElement("span");
+        selection.className = "room-card-media-selection";
+        const isRussian = String(state.language || "en").toLowerCase().startsWith("ru");
+        selection.textContent = `${isRussian ? "С" : "S"}${seasonNumber} ${isRussian ? "Э" : "E"}${episodeNumber}`;
+        mediaTitleLine.appendChild(selection);
+      }
+      const liveIndicator = document.createElement("span");
+      liveIndicator.className = "room-card-live-indicator";
+      liveIndicator.title = translate("watchingNow");
+      liveIndicator.setAttribute("aria-label", `${translate("watchingNow")}: ${Number(room.activeMemberCount || 0)}`);
+      liveIndicator.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg><span>${Number(room.activeMemberCount || 0)}</span>`;
+      mediaTitleLine.appendChild(liveIndicator);
+      bannerCopy.appendChild(mediaTitleLine);
     }
     const titleLine = document.createElement("div");
     titleLine.className = "room-card-title-line";
@@ -3385,6 +3423,39 @@ function renderRoomsDirectory() {
     body.appendChild(actions);
     card.appendChild(body);
     roomsGrid.appendChild(card);
+  });
+}
+
+function getRoomCardVisualSignature(room) {
+  return JSON.stringify([
+    room.code,
+    room.title,
+    room.isPrivate || room.private,
+    room.createdAt,
+    room.currentMediaTitle,
+    room.currentMediaUrl,
+    room.currentMediaPoster,
+    room.currentMediaBackdrop,
+    room.currentMediaEpisodeThumbnail,
+    room.currentMediaSeasonNumber,
+    room.currentMediaEpisodeNumber
+  ]);
+}
+
+function updateRoomCardLiveState(cards, rooms) {
+  rooms.forEach((room, index) => {
+    const card = cards[index];
+    const activeCount = Number(room.activeMemberCount || 0);
+    const liveIndicator = card.querySelector(".room-card-live-indicator");
+    if (liveIndicator) {
+      liveIndicator.setAttribute("aria-label", `${translate("watchingNow")}: ${activeCount}`);
+      const count = liveIndicator.querySelector("span");
+      if (count) count.textContent = String(activeCount);
+    }
+    const memberCount = Number(room.memberCount || 0);
+    const memberLabel = translate(memberCount === 1 ? "memberOne" : "memberOther");
+    const memberValue = card.querySelector(".room-card-metrics .room-card-metric strong");
+    if (memberValue) memberValue.textContent = `${memberCount} ${memberLabel}`;
   });
 }
 
@@ -3837,6 +3908,14 @@ async function leaveRoom(roomId) {
   const normalized = normalizeRoomCode(roomId);
   if (!normalized) return;
 
+  const enrichmentTask = mediaEnrichmentTasks.get(normalized);
+  if (enrichmentTask) {
+    await Promise.race([
+      enrichmentTask,
+      new Promise((resolve) => window.setTimeout(resolve, 2_500))
+    ]);
+  }
+
   if (pageMode === "rooms") {
     try {
       const response = await apiRequest(`/api/rooms/${encodeURIComponent(normalized)}/leave`, {
@@ -4035,6 +4114,38 @@ function setRoomsScope(scope) {
   fetchRoomsDirectory();
 }
 
+function mergeRoomsDirectory(nextRooms) {
+  const previousByCode = new Map(
+    state.roomsDirectory.map((room) => [normalizeRoomCode(room?.code), room])
+  );
+
+  return nextRooms.map((room) => {
+    const previous = previousByCode.get(normalizeRoomCode(room?.code));
+    if (!previous) return room;
+
+    const incomingUpdatedAt = Number(room.lastUpdatedAt || 0);
+    const previousUpdatedAt = Number(previous.lastUpdatedAt || 0);
+    if (incomingUpdatedAt >= previousUpdatedAt) {
+      const mediaChanged = String(room.currentMediaUrl || "") !== String(previous.currentMediaUrl || "");
+      return {
+        ...room,
+        currentMediaEpisodeThumbnail: mediaChanged
+          ? room.currentMediaEpisodeThumbnail || null
+          : room.currentMediaEpisodeThumbnail || previous.currentMediaEpisodeThumbnail || null,
+        currentMediaSeasonNumber: mediaChanged
+          ? room.currentMediaSeasonNumber || null
+          : room.currentMediaSeasonNumber || previous.currentMediaSeasonNumber || null,
+        currentMediaEpisodeNumber: mediaChanged
+          ? room.currentMediaEpisodeNumber || null
+          : room.currentMediaEpisodeNumber || previous.currentMediaEpisodeNumber || null,
+        currentMediaHasSeriesContext: Boolean(room.currentMediaHasSeriesContext || (!mediaChanged && previous.currentMediaHasSeriesContext))
+      };
+    }
+
+    return { ...room, ...previous };
+  });
+}
+
 async function fetchRoomsDirectory() {
   const requestId = ++state.roomsRequestId;
   const requestScope = state.roomsScope;
@@ -4064,7 +4175,7 @@ async function fetchRoomsDirectory() {
 
     const data = await response.json();
     if (requestId !== state.roomsRequestId || requestScope !== state.roomsScope) return;
-    state.roomsDirectory = Array.isArray(data.rooms) ? data.rooms : [];
+    state.roomsDirectory = mergeRoomsDirectory(Array.isArray(data.rooms) ? data.rooms : []);
     if (data.user) {
       state.currentUser = data.user;
     }
@@ -4325,9 +4436,13 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
       };
     }
   }
-  const nextSeriesContext = mergePartialSeriesContext(incomingSeriesContext, previousSeriesContext, {
+  const mergedSeriesContext = mergePartialSeriesContext(incomingSeriesContext, previousSeriesContext, {
     allowRelatedResolverContext: Boolean(pendingEpisode)
   });
+  const nextSeriesContext = pendingEpisode
+    ? { ...mergedSeriesContext, currentSeasonId: pendingEpisode.seasonId, currentEpisodeId: pendingEpisode.episodeId }
+    : mergedSeriesContext;
+  const episodePresentation = getSelectedEpisodePresentation(nextSeriesContext);
   const sameMediaContext = isSameSeriesContext(previousSeriesContext, nextSeriesContext) || Boolean(pendingEpisode);
   const nextPageUrl = pickResolverPageUrl(
     payload.pageUrl,
@@ -4357,6 +4472,9 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
     tmdbLanguage: sameMediaContext ? previousMedia?.tmdbLanguage || null : null,
     artLookupKey: sameMediaContext ? previousMedia?.artLookupKey || null : null,
     tmdbContextBroadcastSignature: sameMediaContext ? previousMedia?.tmdbContextBroadcastSignature || null : null,
+    episodeThumbnail: payload.episodeThumbnail || episodePresentation.thumbnail || (sameMediaContext ? previousMedia?.episodeThumbnail : null) || null,
+    episodeSeasonNumber: payload.episodeSeasonNumber ?? episodePresentation.seasonNumber ?? (sameMediaContext ? previousMedia?.episodeSeasonNumber : null),
+    episodeNumber: payload.episodeNumber ?? episodePresentation.episodeNumber ?? (sameMediaContext ? previousMedia?.episodeNumber : null),
     seriesContext: nextSeriesContext,
     updatedAt: Date.now(),
     addedToPlaylistId: payload.addedToPlaylistId || null
@@ -4422,6 +4540,9 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
       pageUrl: payload.pageUrl || previousMedia?.pageUrl || null,
       sourcePageUrl: payload.sourcePageUrl || previousMedia?.sourcePageUrl || null,
       title: payload.title || nextSeriesContext?.title || null,
+      episodeThumbnail: payload.episodeThumbnail || episodePresentation.thumbnail || null,
+      episodeSeasonNumber: payload.episodeSeasonNumber ?? episodePresentation.seasonNumber,
+      episodeNumber: payload.episodeNumber ?? episodePresentation.episodeNumber,
       seriesContext: nextSeriesContext,
       autoplay: preservePlayback ? payload.paused === false : roomState.ui?.autoplayEnabled === true,
       preservePlayback,
@@ -4441,7 +4562,19 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
   }
 }
 
-async function enrichCurrentMediaArt(roomState) {
+function enrichCurrentMediaArt(roomState) {
+  const roomCode = normalizeRoomCode(roomState?.code);
+  const task = performMediaArtEnrichment(roomState);
+  if (!roomCode) return task;
+  mediaEnrichmentTasks.set(roomCode, task);
+  const clearTask = () => {
+    if (mediaEnrichmentTasks.get(roomCode) === task) mediaEnrichmentTasks.delete(roomCode);
+  };
+  task.then(clearTask, clearTask);
+  return task;
+}
+
+async function performMediaArtEnrichment(roomState) {
   const media = roomState?.currentMedia;
   const title = media?.tmdbLookupTitle || getTmdbSeriesTitle(media);
   const tmdbLanguage = getTmdbLanguage();
@@ -4508,13 +4641,15 @@ function broadcastEnrichedSeriesContext(roomState) {
   const media = roomState?.currentMedia;
   const context = media?.seriesContext;
   if (!context || !canCurrentUserManageContent(roomState)) return;
+  const { thumbnail: episodeThumbnail, seasonNumber: episodeSeasonNumber, episodeNumber } = getSelectedEpisodePresentation(context);
   const signature = JSON.stringify((context.episodes || []).map((episode) => ({
     seasonId: episode.seasonId,
     episodeId: episode.episodeId,
     title: episode.title,
     runtime: episode.runtime,
-    thumbnail: episode.thumbnail
-  })));
+    thumbnail: episode.thumbnail,
+    tmdbThumbnail: episode.tmdbThumbnail
+  })).concat([context.currentSeasonId, context.currentEpisodeId, episodeThumbnail]));
   if (media.tmdbContextBroadcastSignature === signature) return;
   media.tmdbContextBroadcastSignature = signature;
   sendWs({
@@ -4524,6 +4659,9 @@ function broadcastEnrichedSeriesContext(roomState) {
     pageUrl: media.pageUrl || null,
     sourcePageUrl: media.sourcePageUrl || null,
     title: context.title || media.title || null,
+    episodeThumbnail,
+    episodeSeasonNumber: Number.isInteger(episodeSeasonNumber) ? episodeSeasonNumber : null,
+    episodeNumber: Number.isInteger(episodeNumber) ? episodeNumber : null,
     seriesContext: context,
     originId: clientId
   });
@@ -4623,6 +4761,22 @@ async function enrichSeriesEpisodes(roomState) {
   }
 }
 
+function getSelectedEpisodePresentation(context) {
+  const selectedEpisodeId = Number(context?.currentEpisodeId);
+  const selectedEpisode = (context?.episodes || []).find((episode) =>
+    Number(episode?.episodeId ?? episode?.number) === selectedEpisodeId
+  );
+  const seasonValue = selectedEpisode?.seasonId ?? context?.currentSeasonId;
+  const episodeValue = selectedEpisode?.episodeNumber ?? selectedEpisode?.number;
+  const seasonNumber = Number(seasonValue);
+  const episodeNumber = Number(episodeValue);
+  return {
+    thumbnail: selectedEpisode?.tmdbThumbnail || selectedEpisode?.thumbnail || selectedEpisode?.thumbnailUrl || null,
+    seasonNumber: Number.isInteger(seasonNumber) && seasonNumber > 0 ? seasonNumber : null,
+    episodeNumber: Number.isInteger(episodeNumber) && episodeNumber > 0 ? episodeNumber : null
+  };
+}
+
 function updateRoomSeriesContext(roomId, payload, preferContextSelection = true) {
   const normalized = normalizeRoomCode(roomId);
   const incomingContext = payload?.seriesContext || null;
@@ -4632,9 +4786,13 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
   const previousMedia = roomState.currentMedia || null;
   const previousSeriesContext = previousMedia?.seriesContext || null;
   const pendingEpisode = getPendingEpisodeSelection(roomState);
-  const nextSeriesContext = mergePartialSeriesContext(incomingContext, previousSeriesContext, {
+  const mergedSeriesContext = mergePartialSeriesContext(incomingContext, previousSeriesContext, {
     allowRelatedResolverContext: Boolean(pendingEpisode)
   });
+  const nextSeriesContext = pendingEpisode
+    ? { ...mergedSeriesContext, currentSeasonId: pendingEpisode.seasonId, currentEpisodeId: pendingEpisode.episodeId }
+    : mergedSeriesContext;
+  const episodePresentation = getSelectedEpisodePresentation(nextSeriesContext);
   const sameMediaContext = isSameSeriesContext(previousSeriesContext, nextSeriesContext) || Boolean(pendingEpisode);
 
   roomState.currentMedia = {
@@ -4652,6 +4810,9 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
     tmdbLanguage: sameMediaContext ? previousMedia?.tmdbLanguage || null : null,
     artLookupKey: sameMediaContext ? previousMedia?.artLookupKey || null : null,
     tmdbContextBroadcastSignature: sameMediaContext ? previousMedia?.tmdbContextBroadcastSignature || null : null,
+    episodeThumbnail: payload.episodeThumbnail || episodePresentation.thumbnail || (sameMediaContext ? previousMedia?.episodeThumbnail : null) || null,
+    episodeSeasonNumber: payload.episodeSeasonNumber ?? episodePresentation.seasonNumber ?? (sameMediaContext ? previousMedia?.episodeSeasonNumber : null),
+    episodeNumber: payload.episodeNumber ?? episodePresentation.episodeNumber ?? (sameMediaContext ? previousMedia?.episodeNumber : null),
     seriesContext: nextSeriesContext,
     updatedAt: Date.now(),
     addedToPlaylistId: previousMedia?.addedToPlaylistId || null
@@ -4995,11 +5156,11 @@ function connectWs() {
           fetchRoomsDirectory();
           return;
         }
-        state.roomsDirectory = Array.isArray(msg.rooms) ? msg.rooms : [];
+        state.roomsDirectory = mergeRoomsDirectory(Array.isArray(msg.rooms) ? msg.rooms : []);
         renderRoomsDirectory();
         return;
       }
-      state.roomsDirectory = Array.isArray(msg.rooms) ? msg.rooms : [];
+      state.roomsDirectory = mergeRoomsDirectory(Array.isArray(msg.rooms) ? msg.rooms : []);
       if (isAuthenticated()) {
         setAccountRoomCodes(state.roomsDirectory);
       }
