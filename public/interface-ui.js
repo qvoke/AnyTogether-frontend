@@ -19,7 +19,8 @@ const STORAGE_KEYS = {
   role: "watchTogether.role",
   authToken: "watchTogether.authToken",
   backendBaseUrl: "watchTogether.backendBaseUrl",
-  language: "watchTogether.language"
+  language: "watchTogether.language",
+  roomsScope: "watchTogether.roomsScope"
 };
 const GUEST_NICKNAME_KEY = "watchTogether.guestNickname";
 const ROOM_UI_STORAGE_PREFIX = "watchTogether.roomUi.";
@@ -174,6 +175,8 @@ const roomsCreateButton = document.getElementById("roomsCreateButton");
 const roomsJoinInput = document.getElementById("roomsJoinInput");
 const roomsJoinButton = document.getElementById("roomsJoinButton");
 const roomsHeaderTitle = document.getElementById("roomsHeaderTitle");
+const publicRoomsButton = document.getElementById("publicRoomsButton");
+const myRoomsButton = document.getElementById("myRoomsButton");
 const languageMenuButton = document.getElementById("languageMenuButton");
 const languageMenuLabel = document.getElementById("languageMenuLabel");
 const languageMenuDropdown = document.getElementById("languageMenuDropdown");
@@ -219,11 +222,13 @@ const state = {
   extensionDetected: false,
   roomsDirectory: [],
   roomsSearchQuery: "",
+  roomsScope: loadStoredValue(STORAGE_KEYS.roomsScope) === "public" ? "public" : "mine",
   roomStates: new Map(),
   roomCardArtCache: new Map(),
   tmdbEpisodeCache: new Map(),
   tmdbSeasonCache: new Map(),
   loadingRooms: false,
+  roomsRequestId: 0,
   authLoading: false
 };
 
@@ -1691,6 +1696,12 @@ function updateLanguageDependentText() {
   });
 
   roomsHeaderTitle.textContent = translate("joinedRoomsTitle");
+  publicRoomsButton.textContent = translate("publicRooms");
+  myRoomsButton.textContent = translate("myRooms");
+  publicRoomsButton.classList.toggle("is-active", state.roomsScope === "public");
+  myRoomsButton.classList.toggle("is-active", state.roomsScope === "mine");
+  publicRoomsButton.setAttribute("aria-selected", String(state.roomsScope === "public"));
+  myRoomsButton.setAttribute("aria-selected", String(state.roomsScope === "mine"));
   roomsSearchInput.placeholder = translate("searchRooms");
   roomsJoinInput.placeholder = translate("roomCodePlaceholder");
   roomsJoinButton.textContent = "→";
@@ -1765,8 +1776,15 @@ function updateLanguageDependentText() {
   const participantsTitle = roomShell?.querySelector(".participants-widget .concept-panel-title");
   if (participantsTitle) {
     const count = participantsTitle.querySelector("#participantsCount");
-    participantsTitle.replaceChildren(document.createTextNode(`${translate("participants")}:  `));
-    if (count) participantsTitle.appendChild(count);
+    const activeCount = participantsTitle.querySelector("#activeParticipantsCount");
+    const watchingLabel = participantsTitle.querySelector("#watchingNowLabel");
+    const participantsLabel = participantsTitle.querySelector("#participantsLabel");
+    if (participantsLabel) participantsLabel.textContent = translate("participants");
+    if (watchingLabel) watchingLabel.textContent = translate("watchingNow");
+    if (!participantsLabel || !activeCount) {
+      participantsTitle.replaceChildren(document.createTextNode(`${translate("participants")}:  `));
+      if (count) participantsTitle.appendChild(count);
+    }
   }
   const roomCodeLabel = roomShell?.querySelector(".concept-room-code-label");
   if (roomCodeLabel) roomCodeLabel.textContent = translate("roomCodeLabel");
@@ -2737,10 +2755,13 @@ function renderParticipants() {
   const participants = Array.isArray(roomState?.participants) ? roomState.participants : [];
   const hasMedia = Boolean(roomState?.currentMedia?.mediaUrl);
   participantsList.textContent = "";
-  const participantsCount = document.getElementById("participantsCount");
-  if (participantsCount) {
-    participantsCount.textContent = participants.length ? String(participants.length) : "";
-  }
+  const activeCount = participants.filter((participant) => participant.connected === true).length;
+  document.querySelectorAll('[id="participantsCount"]').forEach((element) => {
+    element.textContent = participants.length ? String(participants.length) : "";
+  });
+  document.querySelectorAll('[id="activeParticipantsCount"]').forEach((element) => {
+    element.textContent = String(activeCount);
+  });
 
   if (!participants.length) {
     const placeholder = document.createElement("div");
@@ -4003,7 +4024,20 @@ function syncProfile() {
   bridgeToSyncEngine();
 }
 
+function setRoomsScope(scope) {
+  const nextScope = scope === "mine" ? "mine" : "public";
+  if (state.roomsScope === nextScope && !state.loadingRooms) return;
+  state.roomsScope = nextScope;
+  storeValue(STORAGE_KEYS.roomsScope, nextScope);
+  state.roomsDirectory = [];
+  state.roomsRequestId += 1;
+  updateLanguageDependentText();
+  fetchRoomsDirectory();
+}
+
 async function fetchRoomsDirectory() {
+  const requestId = ++state.roomsRequestId;
+  const requestScope = state.roomsScope;
   state.loadingRooms = true;
   renderRoomsAuthGate();
 
@@ -4016,7 +4050,7 @@ async function fetchRoomsDirectory() {
   }
 
   try {
-    const endpoint = isAuthenticated() ? "/api/me/rooms" : "/api/rooms";
+    const endpoint = requestScope === "mine" ? "/api/me/rooms" : "/api/rooms";
     const response = await apiRequest(endpoint, { cache: "no-store" });
     if (!response.ok) {
       if (response.status === 401 && isAuthenticated()) {
@@ -4029,14 +4063,16 @@ async function fetchRoomsDirectory() {
     }
 
     const data = await response.json();
+    if (requestId !== state.roomsRequestId || requestScope !== state.roomsScope) return;
     state.roomsDirectory = Array.isArray(data.rooms) ? data.rooms : [];
     if (data.user) {
       state.currentUser = data.user;
     }
-    if (isAuthenticated()) {
+    if (requestScope === "mine" && isAuthenticated()) {
       setAccountRoomCodes(state.roomsDirectory);
     }
   } catch (error) {
+    if (requestId !== state.roomsRequestId || requestScope !== state.roomsScope) return;
     state.roomsDirectory = [];
     if (pageMode === "rooms" && isAuthenticated()) {
       roomsGrid.textContent = "";
@@ -4046,6 +4082,7 @@ async function fetchRoomsDirectory() {
       roomsGrid.appendChild(errorBox);
     }
   } finally {
+    if (requestId !== state.roomsRequestId || requestScope !== state.roomsScope) return;
     state.loadingRooms = false;
     renderRoomsAuthGate();
     renderRoomsDirectory();
@@ -4954,7 +4991,12 @@ function connectWs() {
 
     if (msg.type === "rooms:update") {
       if (pageMode === "rooms" && isAuthenticated()) {
-        fetchRoomsDirectory();
+        if (state.roomsScope === "mine") {
+          fetchRoomsDirectory();
+          return;
+        }
+        state.roomsDirectory = Array.isArray(msg.rooms) ? msg.rooms : [];
+        renderRoomsDirectory();
         return;
       }
       state.roomsDirectory = Array.isArray(msg.rooms) ? msg.rooms : [];
@@ -5298,6 +5340,8 @@ function bindUi() {
   });
   joinRoomButton?.addEventListener("click", () => handleRoomJoinInput(roomCodeInput));
   roomsCreateButton?.addEventListener("click", createRoom);
+  publicRoomsButton?.addEventListener("click", () => setRoomsScope("public"));
+  myRoomsButton?.addEventListener("click", () => setRoomsScope("mine"));
   roomsJoinButton?.addEventListener("click", handleRoomsJoinInput);
   roomsSearchInput?.addEventListener("input", () => {
     state.roomsSearchQuery = roomsSearchInput.value;

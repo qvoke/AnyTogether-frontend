@@ -1367,6 +1367,11 @@
       font-weight: 900;
       letter-spacing: -0.035em;
     }
+    .rooms-heading { display:flex; align-items:center; gap:12px; min-width:0; }
+    .rooms-scope-tabs { display:flex; gap:5px; }
+    .rooms-scope-tab { min-height:30px; padding:5px 10px; border:1px solid transparent; border-radius:8px; background:rgba(124,93,250,.12); color:var(--muted); font-size:.76rem; font-weight:700; cursor:pointer; }
+    .rooms-scope-tab:hover { color:var(--text); background:rgba(124,93,250,.2); }
+    .rooms-scope-tab.is-active { border-color:rgba(168,127,255,.5); background:rgba(124,93,250,.28); color:var(--text); }
     .rooms-topbar-actions { display:flex; justify-content:flex-end; gap:8px; align-items:center; }
     .rooms-search-input { width:100%; }
 
@@ -1532,6 +1537,7 @@
       right: 0;
       bottom: 0;
       left: 0;
+      top: 0;
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
@@ -1539,7 +1545,7 @@
       padding: 52px 16px 14px;
       background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
     }
-    .room-card-banner-copy { min-width: 0; }
+    .room-card-banner-copy { width: 100%; min-width: 0; }
     .room-card-code-line {
       display: flex;
       align-items: center;
@@ -1549,6 +1555,17 @@
       font-size: .88rem;
       font-weight: 500;
     }
+    .room-card-live-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: auto;
+      color: rgba(255, 255, 255, 0.62);
+      font-size: .72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .room-card-live-indicator svg { width: 15px; height: 15px; }
     .room-card-title-line {
       display: flex;
       align-items: center;
@@ -2405,7 +2422,10 @@
     .concept-chat-form input { width:100%; height:38px; padding:0 12px; border:0; border-radius:9px; background:#202234; color:var(--text); outline:0; }
     .concept-participants-panel { display:flex; order:1; flex:0 1 auto; min-height:0; max-height:320px; flex-direction:column; }
     .concept-participants-panel .concept-panel-title { display:flex; align-items:center; gap:4px; }
-    .concept-participants-panel #participantsCount { margin-left:0; color:var(--accent-2); }
+    .concept-participants-panel #participantsCount,
+    .concept-participants-panel #activeParticipantsCount,
+    .concept-participants-panel .watching-now-label { color:var(--muted); }
+    .concept-participants-panel .watching-now-label { margin-left:12px; color:inherit; white-space:nowrap; }
     .concept-participants-panel .pw-list { flex:1 1 auto; min-height:0; overflow:auto; padding:14px 0 0; }
     .concept-invite-button { width:100%; height:38px; margin-top:12px; padding-top:10px; border:0; border-top:1px solid rgba(255,255,255,.08); border-radius:0; background:transparent; color:var(--accent-2); }
     @media (max-width: 1100px) { .concept-room-shell { grid-template-columns:260px minmax(0,1fr); } .concept-room-right { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; overflow:visible; } }
@@ -4191,7 +4211,7 @@
     </main>
 
     <aside class="concept-room-right">
-      <section class="participants-widget concept-participants-panel"><div class="concept-panel-title">Participants <span id="participantsCount"></span></div><div id="participantsList" class="pw-list"></div><button class="concept-invite-button" type="button">♧ &nbsp; Invite People</button></section>
+      <section class="participants-widget concept-participants-panel"><div class="concept-panel-title"><span class="participants-summary"><span id="participantsLabel">Participants</span>: <span id="participantsCount"></span></span><span class="watching-now-label"><span id="watchingNowLabel">Watching now</span>: <span id="activeParticipantsCount">0</span></span></div><div id="participantsList" class="pw-list"></div><button class="concept-invite-button" type="button">♧ &nbsp; Invite People</button></section>
       <section id="rp-chat" class="concept-chat-panel"><div class="concept-panel-title">Chat</div><div id="chatMessages" class="concept-chat-messages"></div><form id="chatForm" class="concept-chat-form" onsubmit="return false"><input id="chatInput" type="text" placeholder="Message everyone..." autocomplete="off"><button id="chatSendButton" type="submit" class="hidden">Send</button></form></section>
       <div id="rp-people" class="hidden"></div><div id="rp-debug" class="hidden"></div>
     </aside>
@@ -4282,7 +4302,7 @@
 
     <!-- Rooms list (signed-in state) -->
     <div id="roomsHeader" class="rooms-topbar hidden">
-      <h1 id="roomsHeaderTitle">Your rooms</h1>
+      <div class="rooms-heading"><h1 id="roomsHeaderTitle">Rooms</h1><div class="rooms-scope-tabs" role="tablist" aria-label="Room scope"><button id="myRoomsButton" class="rooms-scope-tab is-active" type="button" role="tab">My rooms</button><button id="publicRoomsButton" class="rooms-scope-tab" type="button" role="tab">Public</button></div></div>
       <input id="roomsSearchInput" class="input rooms-search-input" type="search" placeholder="Search rooms" autocomplete="off" />
       <div class="rooms-topbar-actions">
         <div class="join-bar">
