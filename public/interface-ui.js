@@ -20,7 +20,8 @@ const STORAGE_KEYS = {
   authToken: "watchTogether.authToken",
   backendBaseUrl: "watchTogether.backendBaseUrl",
   language: "watchTogether.language",
-  roomsScope: "watchTogether.roomsScope"
+  roomsScope: "watchTogether.roomsScope",
+  roomsSort: "watchTogether.roomsSort"
 };
 const GUEST_NICKNAME_KEY = "watchTogether.guestNickname";
 const ROOM_UI_STORAGE_PREFIX = "watchTogether.roomUi.";
@@ -177,6 +178,8 @@ const roomsJoinButton = document.getElementById("roomsJoinButton");
 const roomsHeaderTitle = document.getElementById("roomsHeaderTitle");
 const publicRoomsButton = document.getElementById("publicRoomsButton");
 const myRoomsButton = document.getElementById("myRoomsButton");
+const roomsSortButton = document.getElementById("roomsSortButton");
+const roomsSortMenu = document.getElementById("roomsSortMenu");
 const languageMenuButton = document.getElementById("languageMenuButton");
 const languageMenuLabel = document.getElementById("languageMenuLabel");
 const languageMenuDropdown = document.getElementById("languageMenuDropdown");
@@ -223,6 +226,9 @@ const state = {
   roomsDirectory: [],
   roomsSearchQuery: "",
   roomsScope: loadStoredValue(STORAGE_KEYS.roomsScope) === "public" ? "public" : "mine",
+  roomsSort: ["created", "members", "watching", "opened"].includes(loadStoredValue(STORAGE_KEYS.roomsSort))
+    ? loadStoredValue(STORAGE_KEYS.roomsSort)
+    : "created",
   roomStates: new Map(),
   roomCardArtCache: new Map(),
   tmdbEpisodeCache: new Map(),
@@ -1709,6 +1715,15 @@ function updateLanguageDependentText() {
   myRoomsButton.classList.toggle("is-active", state.roomsScope === "mine");
   publicRoomsButton.setAttribute("aria-selected", String(state.roomsScope === "public"));
   myRoomsButton.setAttribute("aria-selected", String(state.roomsScope === "mine"));
+  roomsSortButton.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17V5"></path><path d="m3 9 4-4 4 4"></path><path d="M17 7v12"></path><path d="m13 15 4 4 4-4"></path></svg><span>${translate(`sortRooms${state.roomsSort[0].toUpperCase()}${state.roomsSort.slice(1)}`)}</span>`;
+  roomsSortButton.title = translate("sortRoomsHint");
+  roomsSortButton.setAttribute("aria-label", translate("sortRoomsHint"));
+  roomsSortMenu?.querySelectorAll("[data-room-sort]").forEach((option) => {
+    const sortKey = option.dataset.roomSort;
+    option.textContent = translate(`sortRooms${sortKey[0].toUpperCase()}${sortKey.slice(1)}`);
+    option.classList.toggle("is-selected", sortKey === state.roomsSort);
+    option.setAttribute("aria-checked", String(sortKey === state.roomsSort));
+  });
   roomsSearchInput.placeholder = translate("searchRooms");
   roomsJoinInput.placeholder = translate("roomCodePlaceholder");
   roomsJoinButton.textContent = "→";
@@ -3280,6 +3295,22 @@ function renderRoomsDirectory() {
     if (!query) return true;
     return [room.title, room.code, room.currentMediaTitle]
       .some((value) => String(value || "").toLowerCase().includes(query));
+  }).sort((left, right) => {
+    const leftValue = state.roomsSort === "members"
+      ? Number(left.memberCount || 0)
+      : state.roomsSort === "watching"
+        ? Number(left.activeMemberCount || 0)
+        : state.roomsSort === "opened"
+          ? Number(left.lastUpdatedAt || 0)
+          : Number(left.createdAt || 0);
+    const rightValue = state.roomsSort === "members"
+      ? Number(right.memberCount || 0)
+      : state.roomsSort === "watching"
+        ? Number(right.activeMemberCount || 0)
+        : state.roomsSort === "opened"
+          ? Number(right.lastUpdatedAt || 0)
+          : Number(right.createdAt || 0);
+    return rightValue - leftValue || String(left.code || "").localeCompare(String(right.code || ""));
   });
 
   if (!rooms.length) {
@@ -4178,6 +4209,16 @@ function setRoomsScope(scope) {
   state.roomsRequestId += 1;
   updateLanguageDependentText();
   fetchRoomsDirectory();
+}
+
+function setRoomsSort(sort) {
+  if (!["created", "members", "watching", "opened"].includes(sort)) return;
+  state.roomsSort = sort;
+  storeValue(STORAGE_KEYS.roomsSort, state.roomsSort);
+  roomsSortMenu?.classList.add("hidden");
+  roomsSortButton?.setAttribute("aria-expanded", "false");
+  updateLanguageDependentText();
+  renderRoomsDirectory();
 }
 
 function mergeRoomsDirectory(nextRooms) {
@@ -5580,6 +5621,21 @@ function bindUi() {
   roomsCreateButton?.addEventListener("click", createRoom);
   publicRoomsButton?.addEventListener("click", () => setRoomsScope("public"));
   myRoomsButton?.addEventListener("click", () => setRoomsScope("mine"));
+  roomsSortButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const isOpen = !roomsSortMenu?.classList.contains("hidden");
+    roomsSortMenu?.classList.toggle("hidden", isOpen);
+    roomsSortButton.setAttribute("aria-expanded", String(!isOpen));
+  });
+  roomsSortMenu?.querySelectorAll("[data-room-sort]").forEach((option) => {
+    option.addEventListener("click", () => setRoomsSort(option.dataset.roomSort));
+  });
+  document.addEventListener("click", (event) => {
+    if (!roomsSortMenu?.contains(event.target) && !roomsSortButton?.contains(event.target)) {
+      roomsSortMenu?.classList.add("hidden");
+      roomsSortButton?.setAttribute("aria-expanded", "false");
+    }
+  });
   roomsJoinButton?.addEventListener("click", handleRoomsJoinInput);
   roomsSearchInput?.addEventListener("input", () => {
     state.roomsSearchQuery = roomsSearchInput.value;

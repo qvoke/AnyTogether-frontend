@@ -1368,16 +1368,24 @@
       letter-spacing: -0.035em;
     }
     .rooms-heading { display:flex; align-items:center; gap:12px; min-width:0; }
-    .rooms-scope-tabs { display:flex; gap:5px; }
+    .rooms-scope-tabs { position:relative; display:flex; gap:5px; }
     .rooms-scope-tab { min-height:30px; padding:5px 10px; border:1px solid transparent; border-radius:8px; background:rgba(124,93,250,.12); color:var(--muted); font-size:.76rem; font-weight:700; cursor:pointer; }
     .rooms-scope-tab:hover { color:var(--text); background:rgba(124,93,250,.2); }
     .rooms-scope-tab.is-active { border-color:rgba(168,127,255,.5); background:rgba(124,93,250,.28); color:var(--text); }
+    #roomsSortButton { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:5px 9px; white-space:nowrap; }
+    #roomsSortButton svg { width:16px; height:16px; }
+    .rooms-sort-control { position:relative; }
+    .rooms-sort-menu { position:absolute; top:calc(100% + 6px); left:50%; z-index:20; display:grid; min-width:150px; padding:5px; border:1px solid var(--border); border-radius:10px; background:#202234; box-shadow:0 12px 30px rgba(0,0,0,.28); transform:translateX(-50%); }
+    .rooms-sort-menu.hidden { display:none; }
+    .rooms-sort-option { width:100%; padding:8px 10px; border:0; border-radius:7px; background:transparent; color:var(--muted); text-align:left; font-size:.76rem; font-weight:700; cursor:pointer; }
+    .rooms-sort-option:hover, .rooms-sort-option.is-selected { background:rgba(124,93,250,.2); color:var(--text); }
     .rooms-topbar-actions { display:flex; justify-content:flex-end; gap:8px; align-items:center; }
     .rooms-search-input { width:100%; }
 
     .join-bar { display:flex; position:relative; width:176px; }
-    .join-bar .input { width:100%; padding-right:36px; }
-    .join-bar .btn { position:absolute; top:50%; right:7px; width:22px; height:22px; min-height:22px; padding:0; border-radius:6px; font-size:.82rem; line-height:1; transform:translateY(-50%); }
+    .join-bar .input { width:100%; padding-right:38px; }
+    .join-bar .btn { position:absolute; top:50%; right:4px; width:28px; height:28px; min-height:28px; padding:0; border:0; border-radius:7px; background:transparent !important; color:var(--muted); font-size:.9rem; line-height:1; transform:translateY(-50%); }
+    .join-bar .btn:hover { background:rgba(124,93,250,.2) !important; color:var(--text); }
 
     .rooms-grid {
       display: grid;
@@ -1676,6 +1684,17 @@
     .room-card-actions .btn-ghost {
       background: rgba(255,255,255,.08);
       color: rgba(255,255,255,.78);
+    }
+    .room-card-actions .btn-primary {
+      background: rgba(255,255,255,.08);
+      color: rgba(255,255,255,.78);
+      box-shadow: none;
+    }
+    .room-card-actions .btn-primary:hover {
+      filter: none;
+      background: rgba(255,255,255,.14);
+      color: var(--text);
+      box-shadow: none;
     }
     .room-card-delete-button {
       width: 40px;
@@ -4309,7 +4328,7 @@
 
     <!-- Rooms list (signed-in state) -->
     <div id="roomsHeader" class="rooms-topbar hidden">
-      <div class="rooms-heading"><h1 id="roomsHeaderTitle">Rooms</h1><div class="rooms-scope-tabs" role="tablist" aria-label="Room scope"><button id="myRoomsButton" class="rooms-scope-tab is-active" type="button" role="tab">My rooms</button><button id="publicRoomsButton" class="rooms-scope-tab" type="button" role="tab">Public</button></div></div>
+      <div class="rooms-heading"><h1 id="roomsHeaderTitle">Rooms</h1><div class="rooms-scope-tabs" role="tablist" aria-label="Room scope"><button id="myRoomsButton" class="rooms-scope-tab is-active" type="button" role="tab">My rooms</button><button id="publicRoomsButton" class="rooms-scope-tab" type="button" role="tab">Public</button><div class="rooms-sort-control"><button id="roomsSortButton" class="rooms-scope-tab" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Change room sorting"></button><div id="roomsSortMenu" class="rooms-sort-menu hidden" role="menu"><button class="rooms-sort-option" type="button" role="menuitemradio" data-room-sort="created" aria-checked="true">Newest</button><button class="rooms-sort-option" type="button" role="menuitemradio" data-room-sort="members" aria-checked="false">Members</button><button class="rooms-sort-option" type="button" role="menuitemradio" data-room-sort="watching" aria-checked="false">Watching</button><button class="rooms-sort-option" type="button" role="menuitemradio" data-room-sort="opened" aria-checked="false">Last opened</button></div></div></div></div>
       <input id="roomsSearchInput" class="input rooms-search-input" type="search" placeholder="Search rooms" autocomplete="off" />
       <div class="rooms-topbar-actions">
         <div class="join-bar">
