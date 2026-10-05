@@ -3347,6 +3347,14 @@ function attachPlayerSeriesControls() {
   return true;
 }
 
+function isRoomCardImageUrl(value) {
+  return /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(String(value || "").trim());
+}
+
+function getRoomCardMediaUrl(room) {
+  return String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
+}
+
 function renderRoomsDirectory() {
   if (pageMode === "rooms" && !isAuthenticated()) {
     roomsGrid.textContent = "";
@@ -3418,16 +3426,15 @@ function renderRoomsDirectory() {
 
     const banner = document.createElement("div");
     banner.className = "room-card-banner";
-    banner.dataset.mediaKey = [room.currentMediaUrl, room.currentMediaTitle, room.currentMediaEpisodeThumbnail]
+    banner.dataset.mediaKey = [room.currentMediaUrl, room.currentMediaTitle, room.currentMediaBackdrop, room.currentMediaPoster]
       .map((value) => String(value || ""))
       .join("|");
-    const episodeThumbnail = String(room.currentMediaEpisodeThumbnail || "").trim();
-    const mediaUrl = episodeThumbnail || String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
-    if (episodeThumbnail || /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
+    const mediaUrl = getRoomCardMediaUrl(room);
+    if (isRoomCardImageUrl(mediaUrl)) {
       banner.style.backgroundImage = `url("${mediaUrl.replace(/"/g, "%22")}")`;
       banner.classList.add("has-media-image");
     }
-    if (!episodeThumbnail && !room.currentMediaHasSeriesContext) loadRoomCardArt(room, banner);
+    if (!isRoomCardImageUrl(mediaUrl) && room.currentMediaTitle) loadRoomCardArt(room, banner);
 
     const bannerOverlay = document.createElement("div");
     bannerOverlay.className = "room-card-banner-overlay";
@@ -3557,16 +3564,15 @@ function updateRoomCardMediaState(card, room) {
   const banner = card.querySelector(".room-card-banner");
   if (!banner) return;
 
-  const mediaKey = [room.currentMediaUrl, room.currentMediaTitle, room.currentMediaEpisodeThumbnail]
+  const mediaKey = [room.currentMediaUrl, room.currentMediaTitle, room.currentMediaBackdrop, room.currentMediaPoster]
     .map((value) => String(value || ""))
     .join("|");
   banner.dataset.mediaKey = mediaKey;
-  const episodeThumbnail = String(room.currentMediaEpisodeThumbnail || "").trim();
-  const mediaUrl = episodeThumbnail || String(room.currentMediaBackdrop || room.currentMediaPoster || room.currentMediaUrl || "").trim();
-  if (episodeThumbnail || /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
+  const mediaUrl = getRoomCardMediaUrl(room);
+  if (isRoomCardImageUrl(mediaUrl)) {
     banner.style.backgroundImage = `url("${mediaUrl.replace(/"/g, "%22")}")`;
     banner.classList.add("has-media-image");
-  } else if (!room.currentMediaHasSeriesContext && room.currentMediaTitle) {
+  } else if (room.currentMediaTitle) {
     banner.style.backgroundImage = "";
     banner.classList.remove("has-media-image");
     loadRoomCardArt(room, banner);
@@ -3627,6 +3633,30 @@ function updateRoomCardLiveState(cards, rooms) {
     const memberValue = card.querySelector(".room-card-metrics .room-card-metric strong");
     if (memberValue) memberValue.textContent = `${memberCount} ${memberLabel}`;
   });
+}
+
+function syncRoomDirectoryMedia(roomState) {
+  const code = normalizeRoomCode(roomState?.code);
+  const media = roomState?.currentMedia;
+  if (!code || !media) return;
+
+  const roomIndex = state.roomsDirectory.findIndex((room) => normalizeRoomCode(room?.code) === code);
+  if (roomIndex < 0) return;
+
+  const room = state.roomsDirectory[roomIndex];
+  state.roomsDirectory[roomIndex] = {
+    ...room,
+    currentMediaTitle: media.tmdbTitle || media.seriesContext?.title || media.title || null,
+    currentMediaUrl: media.mediaUrl || null,
+    currentMediaPoster: media.poster || null,
+    currentMediaBackdrop: media.backdrop || media.banner || null,
+    currentMediaEpisodeThumbnail: media.episodeThumbnail || null,
+    currentMediaSeasonNumber: media.episodeSeasonNumber || null,
+    currentMediaEpisodeNumber: media.episodeNumber || null,
+    currentMediaHasSeriesContext: Boolean(media.seriesContext),
+    lastUpdatedAt: Date.now()
+  };
+  renderRoomsDirectory();
 }
 
 function loadRoomCardArt(room, banner) {
@@ -4516,13 +4546,17 @@ async function signOutAccount() {
   updateGuestIdentityCard();
 }
 
-async function createRoom() {
+async function createRoom(event) {
+  event?.preventDefault();
+  if (state.roomCreationInProgress) return;
+
   state.roomCreationInProgress = true;
-  promoteToHost();
-  syncProfile();
-  setCreateHint("Creating a room...");
 
   try {
+    promoteToHost();
+    syncProfile();
+    setCreateHint("Creating a room...");
+
     const response = await apiRequest("/api/rooms", {
       method: "POST",
       json: {
@@ -4711,6 +4745,7 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
   }
 
   state.roomStates.set(normalized, roomState);
+  syncRoomDirectoryMedia(roomState);
   rememberRoomStateMedia(roomState);
   appendPlaybackDebugEntry("Room media updated", {
     roomId: normalized,
@@ -4817,6 +4852,7 @@ async function performMediaArtEnrichment(roomState) {
           const localizedTitle = applyTmdbTitleToMedia(media, match, tmdbLanguage, trace);
           window.__lastTmdbLocalizationTrace = localizedTitle;
         }
+        syncRoomDirectoryMedia(roomState);
         if (state.activeRoomId === roomState.code) {
           renderPlaylist();
           renderSeriesPanel();
@@ -5054,6 +5090,7 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
   });
   sanitizeRoomUi(roomState);
   state.roomStates.set(normalized, roomState);
+  syncRoomDirectoryMedia(roomState);
   rememberRoomStateMedia(roomState);
 
   if (state.activeRoomId === normalized) {

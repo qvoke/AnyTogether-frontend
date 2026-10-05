@@ -1,0 +1,15 @@
+{
+  "hash": "637daaea",
+  "configHash": "da62ab74",
+  "lockfileHash": "d84d2e7c",
+  "browserHash": "a293c49f",
+  "optimized": {
+    "hls.js": {
+      "src": "../../node_modules/hls.js/dist/hls.mjs",
+      "file": "hls__js.js",
+      "fileHash": "934e7c03",
+      "needsInterop": false
+    }
+  },
+  "chunks": {}
+}
