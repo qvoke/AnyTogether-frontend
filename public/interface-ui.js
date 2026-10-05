@@ -21,10 +21,47 @@ const STORAGE_KEYS = {
   backendBaseUrl: "watchTogether.backendBaseUrl",
   language: "watchTogether.language",
   roomsScope: "watchTogether.roomsScope",
-  roomsSort: "watchTogether.roomsSort"
+  roomsSort: "watchTogether.roomsSort",
+  roomCardMedia: "watchTogether.roomCardMedia"
 };
 const GUEST_NICKNAME_KEY = "watchTogether.guestNickname";
 const ROOM_UI_STORAGE_PREFIX = "watchTogether.roomUi.";
+
+function loadRoomCardMediaCache() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.roomCardMedia);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return new Map(Object.entries(parsed && typeof parsed === "object" ? parsed : {}));
+  } catch {
+    return new Map();
+  }
+}
+
+function rememberRoomCardMedia(room) {
+  const code = normalizeRoomCode(room?.code);
+  const thumbnail = String(room?.currentMediaEpisodeThumbnail || "").trim();
+  if (!code || !thumbnail) return;
+  state.roomCardMediaCache.set(code, {
+    thumbnail,
+    seasonNumber: Number(room.currentMediaSeasonNumber) || null,
+    episodeNumber: Number(room.currentMediaEpisodeNumber) || null,
+    mediaUrl: String(room.currentMediaUrl || "")
+  });
+  const entries = [...state.roomCardMediaCache.entries()].slice(-100);
+  storeValue(STORAGE_KEYS.roomCardMedia, JSON.stringify(Object.fromEntries(entries)));
+}
+
+function rememberRoomStateMedia(roomState) {
+  const media = roomState?.currentMedia;
+  if (!roomState?.code || !media?.episodeThumbnail) return;
+  rememberRoomCardMedia({
+    code: roomState.code,
+    currentMediaUrl: media.mediaUrl,
+    currentMediaEpisodeThumbnail: media.episodeThumbnail,
+    currentMediaSeasonNumber: media.episodeSeasonNumber,
+    currentMediaEpisodeNumber: media.episodeNumber
+  });
+}
 
 const DEFAULT_BACKEND_BASE_URL = window.AnyTogetherBackend.getDefaultBaseUrl();
 
@@ -229,6 +266,7 @@ const state = {
   roomsSort: ["created", "members", "watching", "opened"].includes(loadStoredValue(STORAGE_KEYS.roomsSort))
     ? loadStoredValue(STORAGE_KEYS.roomsSort)
     : "created",
+  roomCardMediaCache: loadRoomCardMediaCache(),
   roomStates: new Map(),
   roomCardArtCache: new Map(),
   tmdbEpisodeCache: new Map(),
@@ -549,9 +587,14 @@ function saveRoomUiState(roomId, ui) {
   const normalized = normalizeRoomCode(roomId);
   if (!normalized) return;
 
+  const pendingTarget = ui?._pendingEpisodeTarget;
+  const committedTarget = ui?._committedEpisodeTarget;
+  const persistedSeasonId = pendingTarget && committedTarget ? committedTarget.seasonId : ui?.seasonId;
+  const persistedEpisodeId = pendingTarget && committedTarget ? committedTarget.episodeId : ui?.episodeId;
+
   const payload = {
-    seasonId: Number.isFinite(Number(ui?.seasonId)) ? Number(ui.seasonId) : null,
-    episodeId: Number.isFinite(Number(ui?.episodeId)) ? Number(ui.episodeId) : null,
+    seasonId: Number.isFinite(Number(persistedSeasonId)) ? Number(persistedSeasonId) : null,
+    episodeId: Number.isFinite(Number(persistedEpisodeId)) ? Number(persistedEpisodeId) : null,
     translatorId: Number.isFinite(Number(ui?.translatorId)) ? Number(ui.translatorId) : null,
     qualityLabel: typeof ui?.qualityLabel === "string" && ui.qualityLabel ? ui.qualityLabel : null,
     codeHidden: Boolean(ui?.codeHidden)
@@ -1006,6 +1049,9 @@ function upsertRoomStateFromSnapshot(roomId, snapshot) {
         tmdbLanguage: mediaForMerge.tmdbLanguage || existing.currentMedia?.tmdbLanguage || null,
         artLookupKey: mediaForMerge.artLookupKey || existing.currentMedia?.artLookupKey || null,
         tmdbContextBroadcastSignature: mediaForMerge.tmdbContextBroadcastSignature || existing.currentMedia?.tmdbContextBroadcastSignature || null,
+        episodeThumbnail: mediaForMerge.episodeThumbnail || existing.currentMedia?.episodeThumbnail || null,
+        episodeSeasonNumber: mediaForMerge.episodeSeasonNumber || existing.currentMedia?.episodeSeasonNumber || null,
+        episodeNumber: mediaForMerge.episodeNumber || existing.currentMedia?.episodeNumber || null,
         seriesContext: mergePartialSeriesContext(mediaForMerge.seriesContext, previousSeriesContext)
       }
     : null;
@@ -1057,6 +1103,7 @@ function upsertRoomStateFromSnapshot(roomId, snapshot) {
       preferContextSelection: true
     });
   }
+  syncUiWithCommittedMedia(existing);
 
   existing.currentPlayback = snapshot.currentPlayback || existing.currentPlayback || { state: "paused", time: 0 };
   existing.lastUpdatedAt = Number.isFinite(snapshot.lastUpdatedAt) ? snapshot.lastUpdatedAt : Date.now();
@@ -1309,7 +1356,7 @@ function getPendingEpisodeSelection(roomState) {
   if (!pending) return null;
   const lockedUntil = Number(roomState?.ui?._pendingEpisodeLockedUntil);
   if (Number.isFinite(lockedUntil) && lockedUntil > 0 && Date.now() > lockedUntil) {
-    clearPendingEpisodeSelection(roomState);
+    clearPendingEpisodeSelection(roomState, true);
     return null;
   }
   const seasonId = Number(pending.seasonId);
@@ -1327,6 +1374,17 @@ function setPendingEpisodeSelection(roomState, targetEpisode, lockMs = 12000) {
   const episodeId = Number(targetEpisode?.episodeId);
   if (!Number.isFinite(seasonId) || !Number.isFinite(episodeId)) return;
   roomState.ui = roomState.ui || createDefaultUi(roomState.currentMedia?.seriesContext || null);
+  if (!roomState.ui._committedEpisodeTarget) {
+    const seriesContext = roomState.currentMedia?.seriesContext;
+    const committedSeasonId = Number(roomState.currentMedia?.episodeSeasonNumber ?? seriesContext?.currentSeasonId);
+    const committedEpisodeId = Number(seriesContext?.currentEpisodeId);
+    if (Number.isFinite(committedSeasonId) && Number.isFinite(committedEpisodeId)) {
+      roomState.ui._committedEpisodeTarget = {
+        seasonId: committedSeasonId,
+        episodeId: committedEpisodeId
+      };
+    }
+  }
   roomState.ui._pendingEpisodeTarget = {
     seasonId,
     episodeId,
@@ -1335,12 +1393,19 @@ function setPendingEpisodeSelection(roomState, targetEpisode, lockMs = 12000) {
   roomState.ui._pendingEpisodeLockedUntil = Date.now() + Math.max(1000, lockMs);
 }
 
-function clearPendingEpisodeSelection(roomState) {
+function clearPendingEpisodeSelection(roomState, restoreCommitted = false) {
+  if (restoreCommitted && roomState?.ui?._committedEpisodeTarget) {
+    roomState.ui.seasonId = roomState.ui._committedEpisodeTarget.seasonId;
+    roomState.ui.episodeId = roomState.ui._committedEpisodeTarget.episodeId;
+  }
   if (roomState?.ui?._pendingEpisodeTarget) {
     delete roomState.ui._pendingEpisodeTarget;
   }
   if (roomState?.ui?._pendingEpisodeLockedUntil) {
     delete roomState.ui._pendingEpisodeLockedUntil;
+  }
+  if (roomState?.ui?._committedEpisodeTarget) {
+    delete roomState.ui._committedEpisodeTarget;
   }
 }
 
@@ -1402,7 +1467,11 @@ function mergeUiFromSeriesContext(roomState, seriesContext, previousSeriesContex
     };
   }
 
-  const contextSeasonId = Number(seriesContext?.currentSeasonId);
+  const mediaSeasonNumber = Number(roomState?.currentMedia?.episodeSeasonNumber);
+  const mediaEpisodeNumber = Number(roomState?.currentMedia?.episodeNumber);
+  const contextSeasonId = Number.isFinite(mediaSeasonNumber) && mediaSeasonNumber > 0
+    ? mediaSeasonNumber
+    : Number(seriesContext?.currentSeasonId);
   const currentSeasonId = Number(currentUi.seasonId);
   const hasContextSeason = Number.isFinite(contextSeasonId) && seasons.some((season) => season.seasonId === contextSeasonId);
   const hasCurrentSeason = Number.isFinite(currentSeasonId) && seasons.some((season) => season.seasonId === currentSeasonId);
@@ -1416,7 +1485,10 @@ function mergeUiFromSeriesContext(roomState, seriesContext, previousSeriesContex
   const activeSeason = seasons.find((season) => season.seasonId === activeSeasonId) || seasons[0] || null;
   const activeSeasonEpisodes = getEpisodesForSeason(activeSeason, seriesContext);
 
-  const contextEpisodeId = Number(seriesContext?.currentEpisodeId);
+  const mediaEpisode = Number.isFinite(mediaEpisodeNumber) && mediaEpisodeNumber > 0
+    ? activeSeasonEpisodes.find((episode, index) => getEpisodeNumber(episode, index) === mediaEpisodeNumber)
+    : null;
+  const contextEpisodeId = mediaEpisode?.episodeId ?? Number(seriesContext?.currentEpisodeId);
   const currentEpisodeId = Number(currentUi.episodeId);
   const hasContextEpisode = Number.isFinite(contextEpisodeId) && activeSeasonEpisodes.some((episode) => episode.episodeId === contextEpisodeId);
   const hasCurrentEpisode = Number.isFinite(currentEpisodeId) && activeSeasonEpisodes.some((episode) => episode.episodeId === currentEpisodeId);
@@ -3282,6 +3354,9 @@ function renderRoomsDirectory() {
   }
 
   if (state.loadingRooms) {
+    if (state.roomsDirectory.length && roomsGrid.querySelector(".room-card[data-room-code]")) {
+      return;
+    }
     roomsGrid.textContent = "";
     const loading = document.createElement("div");
     loading.className = "status";
@@ -3491,10 +3566,9 @@ function updateRoomCardMediaState(card, room) {
   if (episodeThumbnail || /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i.test(mediaUrl)) {
     banner.style.backgroundImage = `url("${mediaUrl.replace(/"/g, "%22")}")`;
     banner.classList.add("has-media-image");
-  } else if (room.currentMediaHasSeriesContext) {
+  } else if (!room.currentMediaHasSeriesContext && room.currentMediaTitle) {
     banner.style.backgroundImage = "";
     banner.classList.remove("has-media-image");
-  } else if (room.currentMediaTitle) {
     loadRoomCardArt(room, banner);
   }
 
@@ -4227,25 +4301,37 @@ function mergeRoomsDirectory(nextRooms) {
   );
 
   return nextRooms.map((room) => {
-    const previous = previousByCode.get(normalizeRoomCode(room?.code));
-    if (!previous) return room;
+    const code = normalizeRoomCode(room?.code);
+    const previous = previousByCode.get(code);
+    const cached = state.roomCardMediaCache.get(code);
+    if (room.currentMediaEpisodeThumbnail) rememberRoomCardMedia(room);
+    if (!previous) {
+      if (!cached || room.currentMediaEpisodeThumbnail) return room;
+      return {
+        ...room,
+        currentMediaEpisodeThumbnail: cached.thumbnail,
+        currentMediaSeasonNumber: cached.seasonNumber,
+        currentMediaEpisodeNumber: cached.episodeNumber,
+        currentMediaHasSeriesContext: true
+      };
+    }
 
     const incomingUpdatedAt = Number(room.lastUpdatedAt || 0);
     const previousUpdatedAt = Number(previous.lastUpdatedAt || 0);
     if (incomingUpdatedAt >= previousUpdatedAt) {
-      const mediaChanged = String(room.currentMediaUrl || "") !== String(previous.currentMediaUrl || "");
+      const hasSeriesContext = Boolean(room.currentMediaHasSeriesContext || previous.currentMediaHasSeriesContext || cached);
       return {
         ...room,
-        currentMediaEpisodeThumbnail: mediaChanged
-          ? room.currentMediaEpisodeThumbnail || null
-          : room.currentMediaEpisodeThumbnail || previous.currentMediaEpisodeThumbnail || null,
-        currentMediaSeasonNumber: mediaChanged
-          ? room.currentMediaSeasonNumber || null
-          : room.currentMediaSeasonNumber || previous.currentMediaSeasonNumber || null,
-        currentMediaEpisodeNumber: mediaChanged
-          ? room.currentMediaEpisodeNumber || null
-          : room.currentMediaEpisodeNumber || previous.currentMediaEpisodeNumber || null,
-        currentMediaHasSeriesContext: Boolean(room.currentMediaHasSeriesContext || (!mediaChanged && previous.currentMediaHasSeriesContext))
+        currentMediaEpisodeThumbnail: hasSeriesContext
+          ? room.currentMediaEpisodeThumbnail || previous.currentMediaEpisodeThumbnail || cached?.thumbnail || null
+          : null,
+        currentMediaSeasonNumber: hasSeriesContext
+          ? room.currentMediaSeasonNumber || previous.currentMediaSeasonNumber || cached?.seasonNumber || null
+          : null,
+        currentMediaEpisodeNumber: hasSeriesContext
+          ? room.currentMediaEpisodeNumber || previous.currentMediaEpisodeNumber || cached?.episodeNumber || null
+          : null,
+        currentMediaHasSeriesContext: hasSeriesContext
       };
     }
 
@@ -4615,13 +4701,17 @@ function updateRoomFromMediaPayload(roomId, payload, shouldBroadcast) {
     Number.isFinite(payloadSeasonId) &&
     Number.isFinite(payloadEpisodeId) &&
     pendingEpisode.seasonId === payloadSeasonId &&
-    pendingEpisode.episodeId === payloadEpisodeId
+    pendingEpisode.episodeId === payloadEpisodeId &&
+    (String(payload.episodeThumbnail || episodePresentation.thumbnail || "").trim() ||
+      Number.isFinite(Number(payload.episodeNumber)) && Number(payload.episodeNumber) > 0)
   );
   if (pendingEpisodeMatched) {
     clearPendingEpisodeSelection(roomState);
+    saveRoomUiState(roomState.code, roomState.ui);
   }
 
   state.roomStates.set(normalized, roomState);
+  rememberRoomStateMedia(roomState);
   appendPlaybackDebugEntry("Room media updated", {
     roomId: normalized,
     mediaUrl: payload.mediaUrl,
@@ -4895,6 +4985,29 @@ function getSelectedEpisodePresentation(context) {
   };
 }
 
+function syncUiWithCommittedMedia(roomState) {
+  const media = roomState?.currentMedia;
+  const context = media?.seriesContext;
+  if (!media || !context || getPendingEpisodeSelection(roomState)) return;
+
+  const seasons = getVisibleSeasons(context);
+  const seasonId = Number(media.episodeSeasonNumber ?? context.currentSeasonId);
+  const season = seasons.find((item) => Number(item.seasonId) === seasonId) || seasons[0];
+  if (!season) return;
+
+  const episodes = getEpisodesForSeason(season, context);
+  const episodeNumber = Number(media.episodeNumber);
+  const episode = Number.isFinite(episodeNumber) && episodeNumber > 0
+    ? episodes.find((item, index) => getEpisodeNumber(item, index) === episodeNumber)
+    : episodes.find((item) => Number(item.episodeId) === Number(context.currentEpisodeId));
+  const selectedEpisodeId = episode?.episodeId ?? context.currentEpisodeId;
+  if (!Number.isFinite(Number(selectedEpisodeId))) return;
+
+  roomState.ui = roomState.ui || createDefaultUi(context);
+  roomState.ui.seasonId = season.seasonId;
+  roomState.ui.episodeId = selectedEpisodeId;
+}
+
 function updateRoomSeriesContext(roomId, payload, preferContextSelection = true) {
   const normalized = normalizeRoomCode(roomId);
   const incomingContext = payload?.seriesContext || null;
@@ -4941,6 +5054,7 @@ function updateRoomSeriesContext(roomId, payload, preferContextSelection = true)
   });
   sanitizeRoomUi(roomState);
   state.roomStates.set(normalized, roomState);
+  rememberRoomStateMedia(roomState);
 
   if (state.activeRoomId === normalized) {
     refreshActiveRoom();
